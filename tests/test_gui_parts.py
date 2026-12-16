@@ -64,6 +64,7 @@ class _Base(unittest.TestCase):
         self.env = self._ctx.__enter__()
         self.gp = self.env.import_module("qchem_colab_app.gui.parts")
         self.shown = []
+        self.render_kwargs = []
 
         class _View:
             def show(inner):
@@ -71,7 +72,7 @@ class _Base(unittest.TestCase):
 
         self._patches = [
             mock.patch.object(self.gp.plot_common, "render_single_structure",
-                              lambda symbols, coords: _View()),
+                              lambda symbols, coords, **kwargs: (self.render_kwargs.append(kwargs), _View())[1]),
             mock.patch.object(self.gp.plot_common, "render_vibration",
                               lambda *a, **k: (_View(), "振動数 1600.0 cm⁻¹")),
         ]
@@ -300,6 +301,132 @@ class TestEnergyStructureViewer(_Base):
         self.assertTrue(self.viewer.slider.disabled)
         self.assertEqual(len(self.viewer.energy_output.outputs), 0)
         self.assertIn("履歴が記録されていない", out)
+
+
+class TestAtomMeasurement(_Base):
+    """構造表示の原子を選択すると、結合距離・結合角・二面角が、構造表示の直下に出る(Colabのみ)。"""
+
+    def setUp(self):
+        super().setUp()
+        self.viewer = self.gp.EnergyStructureViewer(callback_prefix="test_sel")
+        self.select = next(fn for name, fn in self.env.callbacks.items() if name.startswith("test_sel_atoms_"))
+        result = _result(3, 3)
+        # 4原子(O-H結合の長さ・角・二面角を、手計算で決められる形)
+        result.symbols = ["C", "C", "C", "C"]
+        square = [[1.0, 0.0, 0.0], [0.0, 0.0, 0.0], [0.0, 0.0, 1.0], [0.0, 1.0, 1.0]]
+        result.coords_history = [square] * 3
+        self.result = result
+        _capture(self.viewer.show, result)
+
+    def _text(self):
+        return self.viewer.measurement_output.value
+
+    def test_the_selection_callback_is_registered_apart_from_the_plot_click_callback(self):
+        names = [n for n in self.env.callbacks if n.startswith("test_sel")]
+        self.assertEqual(len(names), 2)
+        self.assertEqual(len([n for n in names if n.startswith("test_sel_atoms_")]), 1)
+
+    def test_the_structure_is_drawn_with_the_selection_callback(self):
+        name = next(n for n in self.env.callbacks if n.startswith("test_sel_atoms_"))
+        self.assertEqual(self.render_kwargs[-1], {"atom_callback_name": name})
+
+    def test_nothing_is_shown_before_a_selection(self):
+        self.assertEqual(self._text(), "")
+
+    def test_two_atoms_show_the_bond_distance_in_angstrom(self):
+        self.assertEqual(self.select([0, 1]).data, {"ok": True})
+        self.assertIn("結合距離 1.000 Å", self._text())
+
+    def test_three_atoms_show_the_bond_angle_at_the_second_atom(self):
+        self.select([0, 1, 2])
+        self.assertIn("結合角 90.00°", self._text())
+
+    def test_four_atoms_show_the_signed_dihedral_angle(self):
+        self.select([0, 1, 2, 3])
+        self.assertIn("二面角 +90.00°", self._text())
+        self.select([3, 2, 1, 0])
+        self.assertIn("二面角 +90.00°", self._text())      # 逆順でも、二面角の値は同じ
+
+    def test_the_dihedral_sign_follows_the_selection_order(self):
+        self.viewer._shown_coords = [[1.0, 0.0, 0.0], [0.0, 0.0, 0.0], [0.0, 0.0, 1.0], [0.0, -1.0, 1.0]]
+        self.select([0, 1, 2, 3])
+        self.assertIn("二面角 -90.00°", self._text())
+
+    def test_no_value_is_shown_for_zero_one_or_five_or_more_atoms(self):
+        self.viewer._shown_coords = [[float(i), 0.0, 0.0] for i in range(5)]
+        self.select([0, 1])
+        for indices in ([], [2], [0, 1, 2, 3, 4]):
+            self.select(indices)
+            self.assertEqual(self._text(), "", indices)
+
+    def test_clearing_the_selection_removes_the_value(self):
+        self.select([0, 1])
+        self.select([])
+        self.assertEqual(self._text(), "")
+
+    def test_atoms_at_the_same_position_are_explained(self):
+        self.viewer._shown_coords = [[0.0, 0.0, 0.0]] * 4
+        self.select([0, 1, 2])
+        self.assertIn("結合角を求められません", self._text())
+
+    def test_invalid_indices_are_reported_without_raising(self):
+        self.assertEqual(self.select([0, 99]).data, {"ok": True})
+        self.assertIn("範囲外", self._text())
+        self.select([1, 1])
+        self.assertIn("重複", self._text())
+
+    def test_the_value_is_not_a_table_and_has_only_one_line(self):
+        self.select([0, 1, 2])
+        self.assertNotIn("<table", self._text())
+
+    def test_the_measurement_is_placed_right_below_the_structure_view(self):
+        children = self.viewer.widget.children
+        self.assertIs(children[children.index(self.viewer.step_view_output) + 1], self.viewer.measurement_output)
+
+    def test_changing_the_shown_structure_clears_the_value(self):
+        self.select([0, 1])
+        _capture(setattr, self.viewer.slider, "value", 1)
+        self.assertEqual(self._text(), "")
+
+    def test_clicking_a_plot_point_clears_the_value(self):
+        self.select([0, 1])
+        click = next(fn for name, fn in self.env.callbacks.items()
+                     if name.startswith("test_sel") and not name.startswith("test_sel_atoms_"))
+        _capture(click, 1)
+        self.assertEqual(self._text(), "")
+
+    def test_showing_a_new_result_clears_the_value(self):
+        self.select([0, 1])
+        _capture(self.viewer.show, self.result)
+        self.assertEqual(self._text(), "")
+
+    def test_selection_before_show_or_after_reset_is_ignored(self):
+        self.select([0, 1])
+        self.viewer.reset()
+        self.assertEqual(self._text(), "")
+        self.assertEqual(self.select([0, 1]).data, {"ok": False})
+        self.assertEqual(self._text(), "")
+
+    def test_a_malformed_selection_is_ignored(self):
+        self.assertEqual(self.select("0,1").data, {"ok": False})
+        self.assertEqual(self._text(), "")
+
+    def test_the_value_uses_the_structure_that_is_shown(self):
+        self.result.coords_history = [[[0, 0, 0], [2.0, 0, 0], [0, 3, 0], [0, 0, 4]]] * 3
+        _capture(self.viewer.show, self.result)
+        self.select([0, 1])
+        self.assertIn("結合距離 2.000 Å", self._text())
+
+
+class TestAtomMeasurementOutsideColab(_Base):
+    colab = False
+
+    def test_atoms_are_not_selectable_outside_colab(self):
+        viewer = self.gp.EnergyStructureViewer(callback_prefix="test_atoms_local")
+        self.assertEqual(self.env.callbacks, {})
+        _capture(viewer.show, _result())
+        self.assertEqual(self.render_kwargs[-1], {})
+        self.assertEqual(viewer.measurement_output.value, "")
 
 
 class TestEnergyStructureViewerReset(_Base):

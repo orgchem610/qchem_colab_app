@@ -124,6 +124,7 @@ qchem_colab_app/
 │   │   ├── io_reader.py             # 構造ファイルの読み込み・入力バリデーション
 │   │   ├── writer_xyz.py             # xyz出力(単一構造・多フレーム・最適化の標準出力2ファイル)
 │   │   ├── energy.py                  # エネルギーの単位換算(Hartree・eV・kcal/mol)・相対エネルギー(バックエンドと画面の両方が使う)
+│   │   ├── geometry.py                # 結合距離・結合角・二面角の計算(純粋なnumpy。構造表示で選んだ原子の数値に使う)
 │   │   ├── optimization.py             # 構造最適化の結果の入れ物(OptimizationResult。PySCF版・UMA版の共通の親クラス。エンジンに依存しない)
 │   │   └── vibration.py                # 振動数解析の数値計算(中心差分のHessian・並進回転を除いた調和解析・ZPE。純粋なnumpy)
 │   ├── gui/                        # 画面の層(ipywidgets・ColabのJavaScript連携・3D表示・SVGグラフ)
@@ -157,7 +158,8 @@ qchem_colab_app/
 └── tests/
     ├── test_io_reader.py / test_config.py / test_visualizer.py   # 入力・設定・分子軌道の可視化(PySCF非依存部分)
     ├── test_cube.py                  # cubeファイルの値の読み取り(common_backend)
-    ├── test_plot_common.py          # 原子電荷の色分け・数値ラベル・電荷表(gui。py3Dmolの代用品を使用)
+    ├── test_plot_common.py          # 原子電荷の色分け・数値ラベル・電荷表・原子のクリック選択(gui。呼び出しを記録する代用品と、実物のpy3Dmolを使用)
+    ├── test_geometry.py              # 結合距離・結合角・二面角(common_backend。解析解・ASEとの照合)
     ├── test_optimization.py           # 最適化の結果の共通の親クラスと、PySCF版・UMA版の子クラス(common_backend)
     ├── test_vibration.py              # 振動数解析の数値計算・FrequencyResult(common_backend。バネのモデルの解析解・ASEとの照合)
     ├── test_elements.py / test_runtime.py / test_ase_bridge.py   # 元素表・GPU判定・ASEへの変換(common_backend。torch・ASEの代用品を使用)
@@ -202,7 +204,7 @@ python3.12 -m unittest discover -s tests -p "test_*.py"
 一方向に依存させるための構成である。
 
 - `common_backend`: 画面にも計算エンジンにも依存しない共通部品(設定の読み込み・バージョン・構造の読み込み・xyz出力・
-  エネルギーの換算・元素のデータ・GPUの判定・ASEへの変換・振動数解析の数値計算・最適化の結果の入れ物)。引数は、プレーンなPythonの値(元素記号・座標・エネルギーの数列等)で完結しており、PySCF版・UMA版の両方が使う。
+  エネルギーの換算・元素のデータ・GPUの判定・ASEへの変換・振動数解析の数値計算・結合距離/結合角/二面角の計算・最適化の結果の入れ物)。引数は、プレーンなPythonの値(元素記号・座標・エネルギーの数列等)で完結しており、PySCF版・UMA版の両方が使う。
 - `pyscf_backend`: PySCF専用。PySCFのMole/SCFオブジェクトに直接依存しており、UMA版では使えない。
 - `uma_backend`: UMA専用。`pyscf_backend`を一切importしない(PySCFがインストールされていない環境でも動くようにするため)。
 - `gui`: 画面。共通の画面部品(`parts`・`inputs`・`outputs`・`colab_widgets`・`energy_plot`・`plot_common`)は、
@@ -230,6 +232,13 @@ python3.12 -m unittest discover -s tests -p "test_*.py"
 - 共通の画面部品は`gui/parts.py`(`StructureFileInput`・`EnergyStructureViewer`・`VibrationViewer`・`DownloadPanel`・
   `ChargeInput`・`MultiplicityInput`)。ipywidgets 7.x・8.xのどちらでも動くように書き、`tests/test_gui_parts.py`で、
   ipywidgetsとColabの代用品を使って部品どうしのつなぎ方を検査する(見た目とJavaScriptの動作は、Colab実機で確認する)。
+- 構造表示の原子の選択(`EnergyStructureViewer`。Colabのみ): 原子をクリックして選択すると、結合距離(2原子)・結合角(3原子)・二面角(4原子)を、
+  構造表示の直下に数値だけで表示する。原子のない場所のクリックで全解除し、選択済みの原子の再クリックで、その原子だけ解除する。
+  - JavaScriptは、クリックと選択の強調表示だけを行い、選択した順の原子の番号(0始まり)を、Colabのコールバックで渡す(`plot_common.make_atoms_selectable`)。
+    py3Dmolは、JavaScriptの関数を引数に渡せないため、`view.startjs`に、スクリプトを直接追記している。
+  - 数値の計算は、Python側(`common_backend/geometry.py`)で行う。単体テストで、解析解とASEに照合できるため。
+  - 3原子の結合角は、2番目に選んだ原子が頂点。4原子の二面角は、選んだ順に1-2-3-4で、符号はIUPACの規約(−180°〜+180°)。
+    選択が1個、または5個以上の間は、数値を表示しない。表示する構造を切り替えたときは、選択を全解除する。
 
 ### ipywidgetsの版
 
@@ -661,6 +670,69 @@ GPU割り当てを消費しないよう、「ハードウェアアクセラレ�
     - 呼出元: `gui.energy_plot.build_energy_plot_html`
     - 関連テスト: `tests/test_energy.py`、`tests/test_energy_plot.py`
 
+- `geometry.py`
+
+  座標から結合距離・結合角・二面角を求める。純粋な numpy の計算で、画面にも計算エンジンにも依存しない。画面（`gui.parts.EnergyStructureViewer`）が、構造表示で選ばれた原子の数値を求めるために使う。距離は Å、角度は度（°）。
+
+  - `DISTANCE`
+    - 目的: `measure_selection` が返す量の種類（結合距離）を表す文字列
+    - 呼出先: なし
+    - 呼出元: `measure_selection`（定数）、`gui.parts.EnergyStructureViewer._measurement_html`（定数）
+    - 関連テスト: `tests/test_geometry.py`
+
+  - `ANGLE`
+    - 目的: `measure_selection` が返す量の種類（結合角）を表す文字列
+    - 呼出先: なし
+    - 呼出元: `measure_selection`（定数）、`gui.parts.EnergyStructureViewer._measurement_html`（定数）
+    - 関連テスト: `tests/test_geometry.py`
+
+  - `DIHEDRAL`
+    - 目的: `measure_selection` が返す量の種類（二面角）を表す文字列
+    - 呼出先: なし
+    - 呼出元: `measure_selection`（定数）
+    - 関連テスト: `tests/test_geometry.py`
+
+  - `bond_distance(p1, p2) -> float`
+    - 引数: 2 点の座標［Å］
+    - 戻り値: 2 点間の距離［Å］
+    - 目的: 結合距離を求める
+    - 呼出先: `_vec`
+    - 呼出元: `measure_selection`
+    - 関連テスト: `tests/test_geometry.py`
+
+  - `bond_angle_deg(p1, p2, p3) -> float`
+    - 引数: 3 点の座標［Å］。`p2` が頂点
+    - 戻り値: p1-p2-p3 の結合角［°］（0〜180）
+    - 目的: 結合角を求める。`p1` または `p3` が `p2` と同じ位置のときは、方向を決められないため、`ValueError` を送出する
+    - 呼出先: `_vec`
+    - 呼出元: `measure_selection`
+    - 関連テスト: `tests/test_geometry.py`
+
+  - `dihedral_deg(p1, p2, p3, p4) -> float`
+    - 引数: 4 点の座標［Å］
+    - 戻り値: p1-p2-p3-p4 の二面角［°］（−180〜+180）
+    - 目的: 二面角を求める。符号は IUPAC の規約（p2→p3 の方向に見て、手前の p1-p2 を奥の p3-p4 に重ねるために、時計回りに回すときを正とする）。p1-p2-p3 または p2-p3-p4 が一直線上にあるとき、中央の 2 点が同じ位置のときは、`ValueError` を送出する
+    - 技術選定: 回転軸に垂直な成分どうしの `atan2` で求める。ASE の `Atoms.get_dihedral` と、ランダムな配置で一致することを、テストで確認している
+    - 呼出先: `_vec`
+    - 呼出元: `measure_selection`
+    - 関連テスト: `tests/test_geometry.py`
+
+  - `measure_selection(coords, indices) -> tuple[str, float] | None`
+    - 引数: 全原子の座標［Å］、選択された原子の番号（0 始まり。選択した順）
+    - 戻り値: （種類、値）。種類は `DISTANCE`・`ANGLE`・`DIHEDRAL`。2・3・4 個以外の選択では `None`
+    - 目的: 選択された原子の数から、求める量を決めて計算する（2 原子は距離、3 原子は 2 番目が頂点の結合角、4 原子は 1-2-3-4 の二面角）。番号が範囲外・重複のとき、求められないときは、利用者に表示できる日本語の説明つきで `ValueError` を送出する
+    - 呼出先: `DISTANCE`（定数）、`bond_distance`、`ANGLE`（定数）、`bond_angle_deg`、`DIHEDRAL`（定数）、`dihedral_deg`
+    - 呼出元: `gui.parts.EnergyStructureViewer._on_atoms_selected`
+    - 関連テスト: `tests/test_geometry.py`
+
+  - `_vec(point) -> numpy.ndarray`
+    - 引数: 座標（長さ 3 の並び）
+    - 戻り値: float の numpy 配列（形は 3）
+    - 目的: 座標を、計算用の numpy 配列にそろえる内部補助関数
+    - 呼出先: なし
+    - 呼出元: `bond_angle_deg`、`bond_distance`、`dihedral_deg`
+    - 関連テスト: なし
+
 - `io_reader.py`
 
   構造ファイルの読込みと、計算前の元素・座標・電荷・スピン検証を担当する。元素の表は `common_backend.elements` を使う。`.xyz` は自前のパーサー、`.com`・`.gjf`・`.pdb` は ASE 経由で読み込む。特定のエンジンが扱えない元素の判定は、そのエンジンのパッケージにある。
@@ -926,7 +998,7 @@ GPU割り当てを消費しないよう、「ハードウェアアクセラレ�
     - 戻り値: 検証済みの識別子
     - 目的: JavaScript に埋め込む識別子を英数字とアンダースコアに限定し、注入を防ぐ
     - 呼出先: なし
-    - 呼出元: `build_drop_zone_html`、`gui.energy_plot.build_energy_plot_html`
+    - 呼出元: `build_drop_zone_html`、`gui.energy_plot.build_energy_plot_html`、`gui.plot_common.make_atoms_selectable`
     - 関連テスト: `tests/test_colab_widgets.py`、`tests/test_energy_plot.py`
 
   - `parse_dropped_payload(payload: dict, allowed_extensions = ALLOWED_STRUCTURE_EXTENSIONS, max_bytes: int = MAX_DROPPED_FILE_BYTES) -> tuple[str, bytes]`
@@ -1179,30 +1251,30 @@ GPU割り当てを消費しないよう、「ハードウェアアクセラレ�
   - `EnergyStructureViewer(callback_prefix: str = "qchem_plot", step_label = None)`
     - 引数: Colab コールバック接頭辞、任意の構造表示ラベル生成関数
     - 戻り値: `widget` 属性でグラフ、スライダー、3D 表示を公開する部品
-    - 目的: エネルギー点、スライダー、対応構造を同期する
-    - 技術選定: SVG のクリック連携とスライダーの双方を提供し、通信失敗時も構造選択を可能にする
-    - 呼出先: `default_step_label`（コールバックとして登録）、`EnergyStructureViewer._on_slider_changed`（コールバックとして登録）、`gui.colab_widgets.register_callback`、`EnergyStructureViewer._on_plot_clicked`（コールバックとして登録）
+    - 目的: エネルギー点、スライダー、対応構造を同期する。構造表示の原子をクリックして選ぶと（Colab のみ）、結合距離（2 原子）・結合角（3 原子。2 番目に選んだ原子が頂点）・二面角（4 原子。選んだ順に 1-2-3-4）を、構造表示の直下に数値だけで表示する。選択済みの原子の再クリックでその原子だけ、原子のない場所のクリックで全ての選択を解除する。表示する構造を切り替えたときも、選択を解除する
+    - 技術選定: SVG のクリック連携とスライダーの双方を提供し、通信失敗時も構造選択を可能にする。原子の選択は、グラフの点のクリックとは別の Colab コールバック（接頭辞 + `_atoms`）で受ける。数値の計算は `common_backend.geometry`（Python 側）で行い、JavaScript はクリックと強調表示だけを担当する
+    - 呼出先: `default_step_label`（コールバックとして登録）、`EnergyStructureViewer._on_slider_changed`（コールバックとして登録）、`gui.colab_widgets.register_callback`、`EnergyStructureViewer._on_plot_clicked`（コールバックとして登録）、`EnergyStructureViewer._on_atoms_selected`（コールバックとして登録）
     - 呼出元: `gui.pyscf_screen.build_app`、`gui.uma_screen.build_app`
     - 関連テスト: `tests/test_gui_parts.py`
     - `show(result) -> None`
       - 引数: `energies` と `coords_history` を持つ最適化結果
       - 戻り値: なし
       - 目的: 対応するエネルギー・座標だけを UI に反映する
-      - 呼出先: `EnergyStructureViewer._draw_energy_plot`、`EnergyStructureViewer._show_structure_at_step`
+      - 呼出先: `EnergyStructureViewer._clear_measurement`、`EnergyStructureViewer._draw_energy_plot`、`EnergyStructureViewer._show_structure_at_step`
       - 呼出元: `gui.pyscf_screen.build_app`、`gui.uma_screen.build_app`
       - 関連テスト: なし
     - `reset() -> None`
       - 引数: なし
       - 戻り値: なし
-      - 目的: 前回の結果（グラフ・構造・スライダー・保持している結果）を消す。新しい計算を始めるときに呼ぶ
-      - 呼出先: なし
+      - 目的: 前回の結果（グラフ・構造・スライダー・保持している結果・原子の選択から求めた数値）を消す。新しい計算を始めるときに呼ぶ
+      - 呼出先: `EnergyStructureViewer._clear_measurement`
       - 呼出元: `gui.pyscf_screen.build_app`、`gui.uma_screen.build_app`
       - 関連テスト: なし
     - `_show_structure_at_step(step_index: int) -> None`
       - 引数: 表示するステップの番号
       - 戻り値: なし
-      - 目的: そのステップの構造を、見出し（相対エネルギーなど）つきで 3D 表示する内部処理
-      - 呼出先: `common_backend.energy.HARTREE_TO_KCAL_MOL`（定数）、`gui.plot_common.render_single_structure`
+      - 目的: そのステップの構造を、見出し（相対エネルギーなど）つきで 3D 表示する内部処理。原子の選択から求めた数値を消し、Colab では、原子をクリックして選べる構造を表示する
+      - 呼出先: `EnergyStructureViewer._clear_measurement`、`common_backend.energy.HARTREE_TO_KCAL_MOL`（定数）、`gui.plot_common.render_single_structure`
       - 呼出元: `EnergyStructureViewer._on_plot_clicked`、`EnergyStructureViewer._on_slider_changed`、`EnergyStructureViewer.show`
       - 関連テスト: なし
     - `_draw_energy_plot(selected_index: int) -> None`
@@ -1225,6 +1297,27 @@ GPU割り当てを消費しないよう、「ハードウェアアクセラレ�
       - 目的: グラフ上の点のクリックを受けて、スライダーを動かし、その構造を表示する内部イベント処理。失敗したときは、スライダーを使うよう案内するメッセージを出す
       - 呼出先: `EnergyStructureViewer._show_structure_at_step`
       - 呼出元: `EnergyStructureViewer.__init__`（コールバックとして登録）
+      - 関連テスト: なし
+    - `_clear_measurement() -> None`
+      - 引数: なし
+      - 戻り値: なし
+      - 目的: 構造表示の直下の数値を消し、表示中の座標を忘れる内部処理
+      - 呼出先: なし
+      - 呼出元: `EnergyStructureViewer._show_structure_at_step`、`EnergyStructureViewer.reset`、`EnergyStructureViewer.show`
+      - 関連テスト: なし
+    - `_on_atoms_selected(indices: list[int]) -> None`
+      - 引数: 選択された原子の番号（0 始まり。選択した順。Colab の JavaScript から渡される）
+      - 戻り値: なし（Colab のコールバックとして、結果を返す）
+      - 目的: 構造表示の原子の選択を受けて、結合距離・結合角・二面角を求め、構造表示の直下に出す内部イベント処理。選択が 2・3・4 個以外のときは、何も表示しない。求められないとき（原子が同じ位置・一直線上など）は、その理由を表示する。結果の表示前（`show` の前、`reset` の後）や、形式の違う引数は、無視する
+      - 呼出先: `common_backend.geometry.measure_selection`、`EnergyStructureViewer._measurement_html`
+      - 呼出元: `EnergyStructureViewer.__init__`（コールバックとして登録）
+      - 関連テスト: なし
+    - `_measurement_html(measured) -> str`
+      - 引数: `common_backend.geometry.measure_selection` の結果（種類と値の組、または `None`）
+      - 戻り値: 表示する HTML（結合距離は小数 3 桁の Å、結合角は小数 2 桁の°、二面角は符号つきで小数 2 桁の°）。`None` のときは空の文字列
+      - 目的: 求めた数値を、1 行の文字列にする内部補助関数（静的メソッド）
+      - 呼出先: `common_backend.geometry.DISTANCE`（定数）、`common_backend.geometry.ANGLE`（定数）
+      - 呼出元: `EnergyStructureViewer._on_atoms_selected`
       - 関連テスト: なし
 
   - `VibrationViewer()`
@@ -1280,13 +1373,22 @@ GPU割り当てを消費しないよう、「ハードウェアアクセラレ�
 
 - `plot_common.py`
 
-  py3Dmol による、計算エンジン非依存の可視化部品（構造・振動アニメーション・原子電荷の色分け）と、原子電荷の HTML の表。引数は、PySCF の Mole などではなく、元素記号・座標・電荷のプレーンな値に限る。エネルギー収束グラフは `gui.energy_plot.build_energy_plot_html` が自前の SVG で描く。原子電荷の関数は、PySCF の Mole などに依存しない。
+  py3Dmol による、計算エンジン非依存の可視化部品（構造・振動アニメーション・原子電荷の色分け）と、原子電荷の HTML の表。引数は、PySCF の Mole などではなく、元素記号・座標・電荷のプレーンな値に限る。エネルギー収束グラフは `gui.energy_plot.build_energy_plot_html` が自前の SVG で描く。原子電荷の関数は、PySCF の Mole などに依存しない。構造表示では、原子をクリックして選択する JavaScript を追加できる（`make_atoms_selectable`）。
 
-  - `render_single_structure(symbols, coords, width: int = 500, height: int = 400) -> py3Dmol.view`
-    - 引数: 元素記号、Å 座標、表示サイズ
+  - `make_atoms_selectable(view, callback_name: str) -> py3Dmol.view`
+    - 引数: 構造（`addModel`）を追加し終えた py3Dmol のビュー、選択を渡す Colab コールバックの登録名
+    - 戻り値: 同じビュー
+    - 目的: ビューの原子を、クリックで選択できるようにする。原子のクリックで選択、再クリックでその原子だけ解除、原子のない場所のクリックで全解除（ドラッグはクリックとして扱わない）。選択中の原子は橙色で強調する。選択が変わるたびに、選択した順の原子の番号（0 始まり。3Dmol.js の `atom.index`）を、コールバックに渡す
+    - 技術選定: py3Dmol は、JavaScript の関数を引数に渡せない（文字列として引用符で囲まれる）ため、ビューの `startjs` に、スクリプトを直接追記する。Python 側へは、`gui.energy_plot` の点のクリックと同じ `google.colab.kernel.invokeFunction` で渡す
+    - 呼出先: `gui.colab_widgets.check_safe_id`
+    - 呼出元: `render_single_structure`
+    - 関連テスト: `tests/test_plot_common.py`
+
+  - `render_single_structure(symbols, coords, width: int = 500, height: int = 400, atom_callback_name: str | None = None) -> py3Dmol.view`
+    - 引数: 元素記号、Å 座標、表示サイズ、原子の選択を渡す Colab コールバックの登録名（省略すると、原子は選択できない）
     - 戻り値: 1 構造の 3D ビュー
-    - 目的: 選択した最適化ステップを表示する
-    - 呼出先: なし
+    - 目的: 選択した最適化ステップを表示する。`atom_callback_name` を指定すると、原子をクリックして選択できる
+    - 呼出先: `make_atoms_selectable`
     - 呼出元: `gui.parts.EnergyStructureViewer._show_structure_at_step`、`gui.parts.StructureFileInput._update_preview`
     - 関連テスト: `tests/test_gui_parts.py`、`tests/test_plot_common.py`
 
@@ -1827,29 +1929,17 @@ FAIR-Chem/UMA を計算エンジンとする機械学習ポテンシャル用パ
     - 呼出元: `notice_text`（定数）
     - 関連テスト: `tests/test_uma_notebook.py`、`tests/test_uma_notice_report.py`
 
-  - `PAPER_URL`
-    - 目的: UMA の論文（arXiv）の URL
-    - 呼出先: なし
-    - 呼出元: `notice_text`（定数）
-    - 関連テスト: `tests/test_uma_notebook.py`、`tests/test_uma_notice_report.py`
-
   - `FAIRCHEM_URL`
     - 目的: fairchem のリポジトリの URL
     - 呼出先: なし
     - 呼出元: なし
     - 関連テスト: `tests/test_uma_notebook.py`
 
-  - `CITATION`
-    - 目的: モデルカードが引用を求めている論文の書誌。ノートブック冒頭の文面と同じ内容に保つ（`tests/test_uma_notebook.py` が検査する）
-    - 呼出先: なし
-    - 呼出元: `notice_text`（定数）
-    - 関連テスト: `tests/test_uma_notice_report.py`
-
   - `notice_text() -> str`
     - 引数: なし
-    - 戻り値: UMA のライセンス・利用規定・引用についての一次情報へのリンクを並べた、プレーンテキスト
-    - 目的: 計算ログの末尾に入れる。我々の解釈や要約を加えず、一次情報の所在と、求められている引用の形だけを伝える
-    - 呼出先: `UMA_LICENSE_NAME`（定数）、`LICENSE_URL`（定数）、`MODEL_CARD_URL`（定数）、`CITATION`（定数）、`PAPER_URL`（定数）
+    - 戻り値: UMA のライセンス・利用規定・引用についての一次情報（ライセンス全文とモデルカード）へのリンクを並べた、プレーンテキスト
+    - 目的: 計算ログの末尾に入れる。我々の解釈や要約を加えず、一次情報の所在だけを伝える。引用の要否は、利用者が一次情報を読んで判断する（論文の書誌・URL は載せない）
+    - 呼出先: `UMA_LICENSE_NAME`（定数）、`LICENSE_URL`（定数）、`MODEL_CARD_URL`（定数）
     - 呼出元: `uma_backend.uma_report.build_log_text`
     - 関連テスト: `tests/test_uma_notice_report.py`
 
@@ -2002,6 +2092,10 @@ YAML に選択肢と既定値を置き、既存パイプライン内の手法・
 
 	対象: `.githooks/`の4つのファイル。実行権限とシバン行の確認に加え、一時的なgitリポジトリ(利用者のgit設定の影響を受けないよう、`HOME`を差し替える)で、`main`上で`AGENTS.md`を追跡したコミットの拒否、`develop`上のコミットの許可、`develop`→`main`のマージ(`--no-ff --no-commit`)が`git rm --cached`の後にだけ成功すること、自動コミットされるマージの拒否、`main`・注釈付きタグのpushの中止、`develop`のpushの許可、削除のpushが妨げられないことを検証する。gitが使えない環境では、動作の検証だけスキップする。
 
+- `test_geometry.py`
+
+	対象: `common_backend.geometry.bond_distance`, `bond_angle_deg`, `dihedral_deg`, `measure_selection`, `DISTANCE`, `ANGLE`, `DIHEDRAL`。3-4-5 の三角形、直角・正三角形・直線・折り返しの角、シス（0°）・トランス（180°）・±90°の二面角（IUPAC の符号）、順序の反転、一直線上・同じ位置の原子の `ValueError`、選択した原子の数と種類の対応（2・3・4 個以外は `None`）、番号の範囲外・重複を検証する。ASE が入っていれば、ランダムな配置で、実物の ASE（`get_distance`・`get_angle`・`get_dihedral`）と照合する（ASE が入っていない環境では、その部分だけスキップする）。
+
 - `test_gui_input.py`
 
 	対象: `gui.inputs.extract_uploaded_file`, `load_uploaded_structure`, `format_charge`, `parse_charge`, `ChargeInputError`。実物の ipywidgets 8.x の `FileUpload` で、アップロードされたファイルの取り出し（辞書のタプル・bytes への変換・先頭のファイル・何も選んでいない状態）とドロップ入力の優先順位を検証する。今の ipywidgets が作らない形の value（7.x の辞書形式・属性を持つオブジェクト・想定外の型・空の値のうちタプル以外）だけは、`SimpleNamespace` で代用する。構造の読込みと検証の順序・一時ファイルの拡張子と後始末、電荷の正負の表示・全角数字・Unicode のマイナス・空白・無効値を検証する。`load_uploaded_structure` は `io_reader` の関数を差し替え、受け渡しだけを確認する。 `read_uploaded_structure`（一時ファイルの拡張子・後始末・検証をしないこと）と `describe_structure` も検証する。構造は、実物の `common_backend.io_reader.Structure` で作る。ipywidgets が入っていない環境では、`FileUpload` を使うテストだけをスキップする。
@@ -2012,7 +2106,7 @@ YAML に選択肢と既定値を置き、既存パイプライン内の手法・
 
 - `test_gui_parts.py`
 
-	対象: `gui.parts.dropdown_from_list`; `StructureFileInput.__init__`, `_on_file_dropped`, `_on_upload_changed`, `read`; `EnergyStructureViewer.__init__`, `show`, `_show_structure_at_step`, `_draw_energy_plot`, `_on_slider_changed`, `_on_plot_clicked`; `VibrationViewer.__init__`, `setup`, `_on_button_clicked`; `DownloadPanel.__init__`, `show`; `ChargeInput.__init__`, `_on_text_changed`, `_step`; `MultiplicityInput.__init__`, `value`。Colab／非 Colab 入力、SVG コールバック、エネルギーと座標の対応、スライダー同期、描画失敗表示、振動モード、ダウンロード名と再描画、電荷入力の整形・無効値の巻き戻し・±1 ボタン、多重度入力の値の取得を検証する。 受け取った構造の自動表示（ドロップ・ボタン、概要、読み込めない内容の説明、表示の失敗がファイルの受取りを妨げないこと）、`EnergyStructureViewer`・`VibrationViewer`・`DownloadPanel` の `reset`、`VibrationViewer.setup` による前回のアニメーションの消去も検証する。
+	対象: `gui.parts.dropdown_from_list`; `StructureFileInput.__init__`, `_on_file_dropped`, `_on_upload_changed`, `read`; `EnergyStructureViewer.__init__`, `show`, `_show_structure_at_step`, `_draw_energy_plot`, `_on_slider_changed`, `_on_plot_clicked`, `_clear_measurement`, `_on_atoms_selected`, `_measurement_html`; `VibrationViewer.__init__`, `setup`, `_on_button_clicked`; `DownloadPanel.__init__`, `show`; `ChargeInput.__init__`, `_on_text_changed`, `_step`; `MultiplicityInput.__init__`, `value`。Colab／非 Colab 入力、SVG コールバック、エネルギーと座標の対応、スライダー同期、描画失敗表示、振動モード、ダウンロード名と再描画、電荷入力の整形・無効値の巻き戻し・±1 ボタン、多重度入力の値の取得を検証する。構造表示の原子の選択（`TestAtomMeasurement`）として、選択用のコールバックがグラフのクリックとは別に登録されること、構造の描画にそのコールバック名が渡されること、2・3・4 原子で結合距離・結合角（2 番目が頂点）・二面角（符号つき。選択順に従う）が直下に出ること、0・1・5 個以上では何も出ないこと、求められない配置・範囲外や重複した番号の説明、表示する構造の切替・グラフの点のクリック・新しい結果の表示・`reset` で数値が消えること、`show` の前や `reset` の後・形式の違う引数が無視されること、Colab 以外では原子を選択できないこと（`TestAtomMeasurementOutsideColab`）を検証する。 受け取った構造の自動表示（ドロップ・ボタン、概要、読み込めない内容の説明、表示の失敗がファイルの受取りを妨げないこと）、`EnergyStructureViewer`・`VibrationViewer`・`DownloadPanel` の `reset`、`VibrationViewer.setup` による前回のアニメーションの消去も検証する。
 Colab では、ファイル選択ボタンが画面に置かれていないこと（ドロップ領域だけ）、説明文が「枠をクリック」を案内すること、最後にドロップしたファイルが使われることを、Colab 以外では、ファイル選択ボタンが最初のウィジェットで、選んだファイルの読込み・構造の表示が動くことを検証する。最適化結果・振動数解析の結果は、実物の共通のクラス（`common_backend.optimization.OptimizationResult`・`common_backend.vibration.FrequencyResult`）で作る（`gui` は計算エンジンのパッケージを使わないため、親クラスを使う）。
 
 - `test_io_reader.py`
@@ -2037,7 +2131,7 @@ Colab では、ファイル選択ボタンが画面に置かれていないこ�
 
 - `test_plot_common.py`
 
-	対象: `gui.plot_common.atomic_charges_table_html`, `_charge_gradient_color`, `add_atom_charge_labels`, `add_atom_charge_spheres`, `render_charges`, `render_single_structure`, `render_vibration`。電荷表の HTML、正・中性・負の色、原子ごとのラベル・球の追加（位置・色・ファンデルワールス半径・電荷による大きさの変化）は、呼び出しを記録するテスト用のクラス（`FakeView`）で検証する。`render_charges`・`render_single_structure`・`render_vibration` は、実物の py3Dmol で `view` を作り、それが組み立てた JavaScript（`startjs`）の呼び出しと引数（球・ラベルの数と色、フレーム数、アニメーションの設定、虚振動のラベル）を検証する。`plot_common` が計算エンジンのパッケージを import していないことも検証する。ブラウザ上での実際の 3D 表示は、Colab 実機で確認する。py3Dmol が入っていない環境では、それを使うテストだけをスキップする。
+	対象: `gui.plot_common.atomic_charges_table_html`, `_charge_gradient_color`, `add_atom_charge_labels`, `add_atom_charge_spheres`, `render_charges`, `make_atoms_selectable`, `render_single_structure`, `render_vibration`。電荷表の HTML、正・中性・負の色、原子ごとのラベル・球の追加（位置・色・ファンデルワールス半径・電荷による大きさの変化）は、呼び出しを記録するテスト用のクラス（`FakeView`）で検証する。`render_charges`・`render_single_structure`・`render_vibration` は、実物の py3Dmol で `view` を作り、それが組み立てた JavaScript（`startjs`）の呼び出しと引数（球・ラベルの数と色、フレーム数、アニメーションの設定、虚振動のラベル）を検証する。原子のクリック選択（`TestAtomSelectionScript`）は、実物の py3Dmol が組み立てた `startjs` に、`setClickable`・コールバック名・`atom.index` が入っていること、置換漏れがないこと、構造の後に追記されること、危険な名前が拒否されることを検証する。node があれば、3Dmol.js の代わりの簡易な viewer と Colab の代用品で、選択・再クリックでの解除・ドラッグの無視・背景クリックでの全解除（選択が空のときは何も送らない）の動き（Python に渡す番号の並び）を検証する。`plot_common` が計算エンジンのパッケージを import していないことも検証する。ブラウザ上での実際の 3D 表示は、Colab 実機で確認する。py3Dmol が入っていない環境では、それを使うテストだけをスキップする。
 
 - `test_package_layering.py`
 
@@ -2077,11 +2171,11 @@ Colab では、ファイル選択ボタンが画面に置かれていないこ�
 
 - `test_uma_notebook.py`
 
-	対象: `ColabApp_UMA.ipynb` と `uma_backend.uma_notice.notice_text` が示す一次情報。ノートブックのメタデータ、セル ID、保存出力、トークン非保存、トークン入力セルの順序、ライセンス案内と引用の位置・内容を検証する。
+	対象: `ColabApp_UMA.ipynb` と `uma_backend.uma_notice.notice_text` が示す一次情報。ノートブックのメタデータ、セル ID、保存出力、トークン非保存、トークン入力セルの順序、ライセンス案内（一次情報へのリンクと、引用の要否を利用者に委ねる文面。論文の書誌は載せない）の位置・内容を検証する。
 
 - `test_uma_notice_report.py`
 
-	対象: `uma_backend.uma_notice.notice_text`, `uma_backend.uma_report.build_log_text`, `uma_backend.uma_optimize.OptimizationResult`, `common_backend.vibration.FrequencyResult`。UMA の一次情報・引用、計算条件、履歴、未収束表示、振動数、通知、秘匿情報を含まないログを検証する。最適化結果・振動数結果は、実物のクラスで作る（最終の最大力は、`fmax_history` の最後の値から求まる）。
+	対象: `uma_backend.uma_notice.notice_text`, `uma_backend.uma_report.build_log_text`, `uma_backend.uma_optimize.OptimizationResult`, `common_backend.vibration.FrequencyResult`。UMA の一次情報へのリンク（引用の要否は利用者に委ね、論文の書誌・URL は載せない）、計算条件、履歴、未収束表示、振動数、通知、秘匿情報を含まないログを検証する。最適化結果・振動数結果は、実物のクラスで作る（最終の最大力は、`fmax_history` の最後の値から求まる）。
 
 - `test_uma_optimize.py`
 
