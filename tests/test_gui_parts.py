@@ -312,7 +312,7 @@ class TestAtomMeasurement(_Base):
         self.select = next(fn for name, fn in self.env.callbacks.items() if name.startswith("test_sel_atoms_"))
         result = _result(3, 3)
         # 4原子(O-H結合の長さ・角・二面角を、手計算で決められる形)
-        result.symbols = ["C", "C", "C", "C"]
+        result.symbols = ["H", "S", "S", "H"]
         square = [[1.0, 0.0, 0.0], [0.0, 0.0, 0.0], [0.0, 0.0, 1.0], [0.0, 1.0, 1.0]]
         result.coords_history = [square] * 3
         self.result = result
@@ -335,22 +335,22 @@ class TestAtomMeasurement(_Base):
 
     def test_two_atoms_show_the_bond_distance_in_angstrom(self):
         self.assertEqual(self.select([0, 1]).data, {"ok": True})
-        self.assertIn("結合距離 1.000 Å", self._text())
+        self.assertIn("H-S: 結合距離 1.000 Å", self._text())
 
     def test_three_atoms_show_the_bond_angle_at_the_second_atom(self):
         self.select([0, 1, 2])
-        self.assertIn("結合角 90.00°", self._text())
+        self.assertIn("H-S-S: 結合角 90.00°", self._text())
 
     def test_four_atoms_show_the_signed_dihedral_angle(self):
         self.select([0, 1, 2, 3])
-        self.assertIn("二面角 +90.00°", self._text())
+        self.assertIn("H-S-S-H: 二面角 +90.00°", self._text())
         self.select([3, 2, 1, 0])
-        self.assertIn("二面角 +90.00°", self._text())      # 逆順でも、二面角の値は同じ
+        self.assertIn("H-S-S-H: 二面角 +90.00°", self._text())      # 逆順でも、二面角の値は同じ
 
     def test_the_dihedral_sign_follows_the_selection_order(self):
         self.viewer._shown_coords = [[1.0, 0.0, 0.0], [0.0, 0.0, 0.0], [0.0, 0.0, 1.0], [0.0, -1.0, 1.0]]
         self.select([0, 1, 2, 3])
-        self.assertIn("二面角 -90.00°", self._text())
+        self.assertIn("H-S-S-H: 二面角 -90.00°", self._text())
 
     def test_no_value_is_shown_for_zero_one_or_five_or_more_atoms(self):
         self.viewer._shown_coords = [[float(i), 0.0, 0.0] for i in range(5)]
@@ -374,6 +374,14 @@ class TestAtomMeasurement(_Base):
         self.assertIn("範囲外", self._text())
         self.select([1, 1])
         self.assertIn("重複", self._text())
+
+    def test_the_element_symbols_follow_the_selection_order(self):
+        self.select([1, 0])
+        self.assertIn("S-H: 結合距離", self._text())
+        self.select([2, 1, 0])
+        self.assertIn("S-S-H: 結合角", self._text())
+        self.select([1, 3, 0, 2])
+        self.assertIn("S-H-H-S: 二面角", self._text())
 
     def test_the_value_is_not_a_table_and_has_only_one_line(self):
         self.select([0, 1, 2])
@@ -415,7 +423,7 @@ class TestAtomMeasurement(_Base):
         self.result.coords_history = [[[0, 0, 0], [2.0, 0, 0], [0, 3, 0], [0, 0, 4]]] * 3
         _capture(self.viewer.show, self.result)
         self.select([0, 1])
-        self.assertIn("結合距離 2.000 Å", self._text())
+        self.assertIn("H-S: 結合距離 2.000 Å", self._text())
 
 
 class TestAtomMeasurementOutsideColab(_Base):

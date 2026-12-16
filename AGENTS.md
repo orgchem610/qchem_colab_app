@@ -233,7 +233,7 @@ python3.12 -m unittest discover -s tests -p "test_*.py"
   `ChargeInput`・`MultiplicityInput`)。ipywidgets 7.x・8.xのどちらでも動くように書き、`tests/test_gui_parts.py`で、
   ipywidgetsとColabの代用品を使って部品どうしのつなぎ方を検査する(見た目とJavaScriptの動作は、Colab実機で確認する)。
 - 構造表示の原子の選択(`EnergyStructureViewer`。Colabのみ): 原子をクリックして選択すると、結合距離(2原子)・結合角(3原子)・二面角(4原子)を、
-  構造表示の直下に数値だけで表示する。原子のない場所のクリックで全解除し、選択済みの原子の再クリックで、その原子だけ解除する。
+  構造表示の直下に、選んだ順の元素記号を添えた数値（例: `H-S-H: 結合角 92.31°`）だけで表示する。原子のない場所のクリックで全解除し、選択済みの原子の再クリックで、その原子だけ解除する。
   - JavaScriptは、クリックと選択の強調表示だけを行い、選択した順の原子の番号(0始まり)を、Colabのコールバックで渡す(`plot_common.make_atoms_selectable`)。
     py3Dmolは、JavaScriptの関数を引数に渡せないため、`view.startjs`に、スクリプトを直接追記している。
   - 数値の計算は、Python側(`common_backend/geometry.py`)で行う。単体テストで、解析解とASEに照合できるため。
@@ -1251,7 +1251,7 @@ GPU割り当てを消費しないよう、「ハードウェアアクセラレ�
   - `EnergyStructureViewer(callback_prefix: str = "qchem_plot", step_label = None)`
     - 引数: Colab コールバック接頭辞、任意の構造表示ラベル生成関数
     - 戻り値: `widget` 属性でグラフ、スライダー、3D 表示を公開する部品
-    - 目的: エネルギー点、スライダー、対応構造を同期する。構造表示の原子をクリックして選ぶと（Colab のみ）、結合距離（2 原子）・結合角（3 原子。2 番目に選んだ原子が頂点）・二面角（4 原子。選んだ順に 1-2-3-4）を、構造表示の直下に数値だけで表示する。選択済みの原子の再クリックでその原子だけ、原子のない場所のクリックで全ての選択を解除する。表示する構造を切り替えたときも、選択を解除する
+    - 目的: エネルギー点、スライダー、対応構造を同期する。構造表示の原子をクリックして選ぶと（Colab のみ）、結合距離（2 原子）・結合角（3 原子。2 番目に選んだ原子が頂点）・二面角（4 原子。選んだ順に 1-2-3-4）を、構造表示の直下に、選んだ順の元素記号を添えた数値（例: `H-S-H: 結合角 92.31°`）だけで表示する。選択済みの原子の再クリックでその原子だけ、原子のない場所のクリックで全ての選択を解除する。表示する構造を切り替えたときも、選択を解除する
     - 技術選定: SVG のクリック連携とスライダーの双方を提供し、通信失敗時も構造選択を可能にする。原子の選択は、グラフの点のクリックとは別の Colab コールバック（接頭辞 + `_atoms`）で受ける。数値の計算は `common_backend.geometry`（Python 側）で行い、JavaScript はクリックと強調表示だけを担当する
     - 呼出先: `default_step_label`（コールバックとして登録）、`EnergyStructureViewer._on_slider_changed`（コールバックとして登録）、`gui.colab_widgets.register_callback`、`EnergyStructureViewer._on_plot_clicked`（コールバックとして登録）、`EnergyStructureViewer._on_atoms_selected`（コールバックとして登録）
     - 呼出元: `gui.pyscf_screen.build_app`、`gui.uma_screen.build_app`
@@ -1301,21 +1301,21 @@ GPU割り当てを消費しないよう、「ハードウェアアクセラレ�
     - `_clear_measurement() -> None`
       - 引数: なし
       - 戻り値: なし
-      - 目的: 構造表示の直下の数値を消し、表示中の座標を忘れる内部処理
+      - 目的: 構造表示の直下の数値を消し、表示中の座標と元素記号を忘れる内部処理
       - 呼出先: なし
       - 呼出元: `EnergyStructureViewer._show_structure_at_step`、`EnergyStructureViewer.reset`、`EnergyStructureViewer.show`
       - 関連テスト: なし
     - `_on_atoms_selected(indices: list[int]) -> None`
       - 引数: 選択された原子の番号（0 始まり。選択した順。Colab の JavaScript から渡される）
       - 戻り値: なし（Colab のコールバックとして、結果を返す）
-      - 目的: 構造表示の原子の選択を受けて、結合距離・結合角・二面角を求め、構造表示の直下に出す内部イベント処理。選択が 2・3・4 個以外のときは、何も表示しない。求められないとき（原子が同じ位置・一直線上など）は、その理由を表示する。結果の表示前（`show` の前、`reset` の後）や、形式の違う引数は、無視する
+      - 目的: 構造表示の原子の選択を受けて、結合距離・結合角・二面角を求め、構造表示の直下に出す内部イベント処理。数値の前に、選んだ順の元素記号を添える（例: `H-S-H: 結合角 92.31°`）。選択が 2・3・4 個以外のときは、何も表示しない。求められないとき（原子が同じ位置・一直線上など）は、その理由を表示する。結果の表示前（`show` の前、`reset` の後）や、形式の違う引数は、無視する
       - 呼出先: `common_backend.geometry.measure_selection`、`EnergyStructureViewer._measurement_html`
       - 呼出元: `EnergyStructureViewer.__init__`（コールバックとして登録）
       - 関連テスト: なし
-    - `_measurement_html(measured) -> str`
-      - 引数: `common_backend.geometry.measure_selection` の結果（種類と値の組、または `None`）
-      - 戻り値: 表示する HTML（結合距離は小数 3 桁の Å、結合角は小数 2 桁の°、二面角は符号つきで小数 2 桁の°）。`None` のときは空の文字列
-      - 目的: 求めた数値を、1 行の文字列にする内部補助関数（静的メソッド）
+    - `_measurement_html(measured, labels) -> str`
+      - 引数: `common_backend.geometry.measure_selection` の結果（種類と値の組、または `None`）、選んだ順の元素記号のリスト
+      - 戻り値: 表示する HTML（先頭に、選んだ順の元素記号をハイフンでつないだものと、コロンを付ける。例: `H-S-H: 結合角 92.31°`。結合距離は小数 3 桁の Å、結合角は小数 2 桁の°、二面角は符号つきで小数 2 桁の°）。`None` のときは空の文字列
+      - 目的: 求めた数値を、元素記号つきの 1 行の文字列にする内部補助関数（静的メソッド）
       - 呼出先: `common_backend.geometry.DISTANCE`（定数）、`common_backend.geometry.ANGLE`（定数）
       - 呼出元: `EnergyStructureViewer._on_atoms_selected`
       - 関連テスト: なし
@@ -2106,7 +2106,7 @@ YAML に選択肢と既定値を置き、既存パイプライン内の手法・
 
 - `test_gui_parts.py`
 
-	対象: `gui.parts.dropdown_from_list`; `StructureFileInput.__init__`, `_on_file_dropped`, `_on_upload_changed`, `read`; `EnergyStructureViewer.__init__`, `show`, `_show_structure_at_step`, `_draw_energy_plot`, `_on_slider_changed`, `_on_plot_clicked`, `_clear_measurement`, `_on_atoms_selected`, `_measurement_html`; `VibrationViewer.__init__`, `setup`, `_on_button_clicked`; `DownloadPanel.__init__`, `show`; `ChargeInput.__init__`, `_on_text_changed`, `_step`; `MultiplicityInput.__init__`, `value`。Colab／非 Colab 入力、SVG コールバック、エネルギーと座標の対応、スライダー同期、描画失敗表示、振動モード、ダウンロード名と再描画、電荷入力の整形・無効値の巻き戻し・±1 ボタン、多重度入力の値の取得を検証する。構造表示の原子の選択（`TestAtomMeasurement`）として、選択用のコールバックがグラフのクリックとは別に登録されること、構造の描画にそのコールバック名が渡されること、2・3・4 原子で結合距離・結合角（2 番目が頂点）・二面角（符号つき。選択順に従う）が直下に出ること、0・1・5 個以上では何も出ないこと、求められない配置・範囲外や重複した番号の説明、表示する構造の切替・グラフの点のクリック・新しい結果の表示・`reset` で数値が消えること、`show` の前や `reset` の後・形式の違う引数が無視されること、Colab 以外では原子を選択できないこと（`TestAtomMeasurementOutsideColab`）を検証する。 受け取った構造の自動表示（ドロップ・ボタン、概要、読み込めない内容の説明、表示の失敗がファイルの受取りを妨げないこと）、`EnergyStructureViewer`・`VibrationViewer`・`DownloadPanel` の `reset`、`VibrationViewer.setup` による前回のアニメーションの消去も検証する。
+	対象: `gui.parts.dropdown_from_list`; `StructureFileInput.__init__`, `_on_file_dropped`, `_on_upload_changed`, `read`; `EnergyStructureViewer.__init__`, `show`, `_show_structure_at_step`, `_draw_energy_plot`, `_on_slider_changed`, `_on_plot_clicked`, `_clear_measurement`, `_on_atoms_selected`, `_measurement_html`; `VibrationViewer.__init__`, `setup`, `_on_button_clicked`; `DownloadPanel.__init__`, `show`; `ChargeInput.__init__`, `_on_text_changed`, `_step`; `MultiplicityInput.__init__`, `value`。Colab／非 Colab 入力、SVG コールバック、エネルギーと座標の対応、スライダー同期、描画失敗表示、振動モード、ダウンロード名と再描画、電荷入力の整形・無効値の巻き戻し・±1 ボタン、多重度入力の値の取得を検証する。構造表示の原子の選択（`TestAtomMeasurement`）として、選択用のコールバックがグラフのクリックとは別に登録されること、構造の描画にそのコールバック名が渡されること、2・3・4 原子で結合距離・結合角（2 番目が頂点）・二面角（符号つき。選択順に従う）が、選んだ順の元素記号つきで直下に出ること、0・1・5 個以上では何も出ないこと、求められない配置・範囲外や重複した番号の説明、表示する構造の切替・グラフの点のクリック・新しい結果の表示・`reset` で数値が消えること、`show` の前や `reset` の後・形式の違う引数が無視されること、Colab 以外では原子を選択できないこと（`TestAtomMeasurementOutsideColab`）を検証する。 受け取った構造の自動表示（ドロップ・ボタン、概要、読み込めない内容の説明、表示の失敗がファイルの受取りを妨げないこと）、`EnergyStructureViewer`・`VibrationViewer`・`DownloadPanel` の `reset`、`VibrationViewer.setup` による前回のアニメーションの消去も検証する。
 Colab では、ファイル選択ボタンが画面に置かれていないこと（ドロップ領域だけ）、説明文が「枠をクリック」を案内すること、最後にドロップしたファイルが使われることを、Colab 以外では、ファイル選択ボタンが最初のウィジェットで、選んだファイルの読込み・構造の表示が動くことを検証する。最適化結果・振動数解析の結果は、実物の共通のクラス（`common_backend.optimization.OptimizationResult`・`common_backend.vibration.FrequencyResult`）で作る（`gui` は計算エンジンのパッケージを使わないため、親クラスを使う）。
 
 - `test_io_reader.py`

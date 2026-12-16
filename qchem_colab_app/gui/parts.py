@@ -263,7 +263,8 @@ class EnergyStructureViewer:
     グラフの点をクリックするとその点の構造が下に表示される(Colab以外ではクリックは効かず、
     スライダーで切り替える)。選択中の点は赤い菱形で強調される。
 
-    構造表示の原子は、クリックで選択できる(Colabのみ)。選択した原子の数によって、直下に次の数値を表示する:
+    構造表示の原子は、クリックで選択できる(Colabのみ)。選択した原子の数によって、直下に次の数値を、
+    選んだ順の元素記号を添えて(例: H-S-H: 結合角 92.31°)表示する:
         2原子: 結合距離(Å)、3原子: 結合角(°。2番目に選んだ原子が頂点)、4原子: 二面角(°。選んだ順に1-2-3-4)。
     選択済みの原子の再クリックで、その原子の選択を解除する。原子のない場所のクリックで、選択を全て解除する。
     表示する構造を切り替えたときも、選択は解除される。
@@ -293,6 +294,7 @@ class EnergyStructureViewer:
         self._atom_callback = colab_widgets.register_callback(
             self._on_atoms_selected, prefix=f"{callback_prefix}_atoms")
         self._shown_coords = None            # 構造表示に出している座標(選択された原子の数値の計算に使う)
+        self._shown_symbols = None           # 構造表示に出している原子の元素記号(数値の前に、選んだ順に並べて表示する)
         self.measurement_output = widgets.HTML()   # 構造表示の直下に出す、結合距離・結合角・二面角
 
         self.widget = widgets.VBox([
@@ -363,6 +365,7 @@ class EnergyStructureViewer:
         step_index = max(0, min(int(step_index), n_steps - 1))
         self._clear_measurement()
         self._shown_coords = result.coords_history[step_index]
+        self._shown_symbols = list(result.symbols)
         render_options = {}
         if self._atom_callback is not None:
             render_options["atom_callback_name"] = self._atom_callback
@@ -376,27 +379,34 @@ class EnergyStructureViewer:
             view.show()
 
     def _clear_measurement(self):
-        """構造表示の直下の数値を消し、表示中の座標を忘れる。"""
+        """構造表示の直下の数値を消し、表示中の座標と元素記号を忘れる。"""
         self._shown_coords = None
+        self._shown_symbols = None
         self.measurement_output.value = ""
 
     def _on_atoms_selected(self, indices):
         """JavaScript(構造表示の原子のクリック)から呼ばれる。選択された原子の番号(選択した順。0始まり)から、
         結合距離(2原子)・結合角(3原子)・二面角(4原子)を求めて、構造表示の直下に出す。
+        数値の前に、選んだ順の元素記号を添える(例: H-S-H: 結合角 92.31°)。
         それ以外の個数(0・1・5以上)のときは、何も表示しない。"""
         try:
-            if self._shown_coords is None or not isinstance(indices, (list, tuple)):
+            if (self._shown_coords is None or self._shown_symbols is None
+                    or not isinstance(indices, (list, tuple))):
                 return JSON({"ok": False})
             measured = geometry.measure_selection(self._shown_coords, indices)
-            self.measurement_output.value = self._measurement_html(measured)
+            labels = [self._shown_symbols[int(i)] for i in indices] if measured is not None else []
+            self.measurement_output.value = self._measurement_html(measured, labels)
         except ValueError as e:
             self.measurement_output.value = (
                 f"<span style='color:#b42318'>{html.escape(str(e))}</span>")
         return JSON({"ok": True})
 
     @staticmethod
-    def _measurement_html(measured):
-        """geometry.measure_selection の結果を、表示する文字列(HTML)にする。None のときは空の文字列。"""
+    def _measurement_html(measured, labels):
+        """geometry.measure_selection の結果を、表示する文字列(HTML)にする。None のときは空の文字列。
+
+        labels は、選んだ順の元素記号。「H-S-H: 結合角 92.31°」のように、元素記号をハイフンでつないで、先頭に付ける。
+        """
         if measured is None:
             return ""
         kind, value = measured
@@ -406,6 +416,7 @@ class EnergyStructureViewer:
             text = f"結合角 {value:.2f}°"
         else:
             text = f"二面角 {value:+.2f}°"
+        text = f"{html.escape('-'.join(str(sym) for sym in labels))}: {text}"
         return f"<div style='font-size:14px;margin:4px 0'>{text}</div>"
 
     def _draw_energy_plot(self, selected_index):
