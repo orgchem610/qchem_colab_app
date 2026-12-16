@@ -113,15 +113,15 @@ class TestLicenseNotice(unittest.TestCase):
         self.all_markdown = "\n".join(c["text"] for c in self.nb["cells"] if c["cell_type"] == "markdown")
 
     def test_intro_links_to_the_same_primary_sources_as_uma_notice(self):
-        for expected in (uma_notice.LICENSE_URL, uma_notice.MODEL_CARD_URL,
-                         uma_notice.PAPER_URL, uma_notice.FAIRCHEM_URL):
+        # 論文(PAPER_URL)は載せない。引用の要否は、一次情報を読んだ利用者が判断する
+        for expected in (uma_notice.LICENSE_URL, uma_notice.MODEL_CARD_URL, uma_notice.FAIRCHEM_URL):
             self.assertIn(expected, self.intro)
 
-    def test_intro_asks_for_the_citation_given_on_the_model_card(self):
-        self.assertIn("以下の論文を引用してください", self.intro)
-        self.assertIn("Wood, B. M. et al.", self.intro)
-        self.assertIn("UMA: A Family of Universal Models for Atoms", self.intro)
-        self.assertIn("arXiv:2506.23971", self.intro)
+    def test_intro_leaves_the_decision_to_cite_to_the_reader(self):
+        self.assertIn("一次情報をご確認ください", self.intro)
+        self.assertNotIn("を引用してください", self.intro)
+        self.assertNotIn("Wood, B. M.", self.intro)
+        self.assertNotIn("2506.23971", self.intro)
 
     def test_notebook_adds_no_interpretation_of_the_license(self):
         for interpretation in ("同意能力", "未成年", "を守ってください", "明記してください"):
@@ -131,9 +131,9 @@ class TestLicenseNotice(unittest.TestCase):
         self.assertNotIn("同意済みです", self.all_markdown)
 
     def test_license_information_is_only_in_the_intro_cell(self):
-        # ライセンスの情報(文面)は、冒頭の1つのセルにまとめる
-        cells_with_citation = [c["index"] for c in self.nb["cells"] if "Wood, B. M." in c["text"]]
-        self.assertEqual(cells_with_citation, [0])
+        # ライセンスの情報(一次情報へのリンク)は、冒頭の1つのセルにまとめる
+        cells_with_license = [c["index"] for c in self.nb["cells"] if uma_notice.LICENSE_URL in c["text"]]
+        self.assertEqual(cells_with_license, [0])
 
 
 if __name__ == "__main__":
