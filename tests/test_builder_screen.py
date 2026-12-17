@@ -82,6 +82,12 @@ class TestBuilderPanel(unittest.TestCase):
         self.assertEqual(len(self._request({"op": "undo"})["atoms"]), 3)
         self.assertEqual(self.panel.mult_input.value, 1)
 
+    def test_charge_clicks_update_the_state_and_the_charge_field(self):
+        self._drop("water.xyz", XYZ)
+        state = self._request({"op": "change_charge", "index": 0, "delta": -1, "autoHydrogen": True})
+        self.assertEqual(([a["q"] for a in state["atoms"]], len(state["atoms"])), ([-1, 0], 2))
+        self.assertEqual(self.panel.charge_input.value, -1)
+
     def test_an_invalid_request_returns_the_current_structure_with_a_message(self):
         self._drop("water.xyz", XYZ)
         state = self._request({"op": "replace_element", "index": 7, "element": "C"})

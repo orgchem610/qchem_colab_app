@@ -3,6 +3,7 @@
 # 構造ビルダーの既定値。
 
 default_element: "C"                 # 元素ボタンで、最初に指定されている元素
+auto_hydrogen: false                 # 「自動で水素原子を追加・削除する」の最初の状態
 bond_tolerance_angstrom: 0.4         # 読み込み時の結合の判定: 共有結合半径の和にこの値を足した距離以下を結合とする
 default_download_name: "input"       # ダウンロードするファイル名の既定値
 

@@ -49,7 +49,7 @@ class TestRequirementsUma(unittest.TestCase):
 class TestRequirementsPyscf(unittest.TestCase):
     def test_core_packages_are_listed(self):
         names = _package_names("requirements.txt")
-        for required in ("pyscf", "geometric", "pyyaml", "ase", "py3dmol"):
+        for required in ("pyscf", "geometric", "pyyaml", "ase", "py3dmol", "networkx"):
             self.assertIn(required, names)
 
 

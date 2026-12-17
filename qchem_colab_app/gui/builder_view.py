@@ -20,11 +20,12 @@ _SCRIPT_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "builder
 def build_state(mol, can_undo=False, can_redo=False, error=""):
     """分子を、JavaScriptに渡す辞書にする。
 
-    mol は、symbols・coords・bonds を持つ分子(builder_backend.molecule.Molecule)。
+    mol は、symbols・coords・bonds・formal_charges を持つ分子(builder_backend.molecule.Molecule)。
     """
     return {
-        "atoms": [{"elem": symbol, "x": x, "y": y, "z": z, "r": plot_common.base_sphere_radius(symbol)}
-                  for symbol, (x, y, z) in zip(mol.symbols, mol.coords)],
+        "atoms": [{"elem": symbol, "x": x, "y": y, "z": z, "q": charge,
+                   "r": plot_common.base_sphere_radius(symbol)}
+                  for symbol, (x, y, z), charge in zip(mol.symbols, mol.coords, mol.formal_charges)],
         "bonds": [list(bond) for bond in mol.bonds],
         "canUndo": bool(can_undo),
         "canRedo": bool(can_redo),
@@ -33,11 +34,12 @@ def build_state(mol, can_undo=False, can_redo=False, error=""):
 
 
 def render_builder_view(state, callback_name, element_symbols, default_element,
-                        width=500, height=400):
+                        auto_hydrogen=False, width=500, height=400):
     """ビルダーの表示(py3Dmolのview)を作る。
 
     state は build_state() の辞書、callback_name は操作を受け取るColabのコールバックの登録名、
-    element_symbols は周期表に出す元素記号(原子番号の順)。
+    element_symbols は周期表に出す元素記号(原子番号の順)。auto_hydrogen は、
+    「自動で水素原子を追加・削除する」の最初の状態。
     """
     import py3Dmol
 
@@ -46,6 +48,7 @@ def render_builder_view(state, callback_name, element_symbols, default_element,
         "state": state,
         "elements": list(element_symbols),
         "defaultElement": default_element,
+        "autoHydrogen": bool(auto_hydrogen),
         "baseStyle": plot_common._BASE_STYLE,
         "selectedStyle": plot_common._SELECTED_STYLE,
     }

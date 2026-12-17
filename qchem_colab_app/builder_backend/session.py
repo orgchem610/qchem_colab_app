@@ -4,11 +4,12 @@ builder_backend.session
 ビルダーの編集中の状態(現在の分子と、戻る・進むの履歴)。
 
 画面から届く操作は、{"op": 操作名, ...} の辞書で表し、apply() に渡す。
+"autoHydrogen" が真の操作では、関係する原子の水素原子を自動で追加・削除する。
 """
 
 from dataclasses import replace
 
-from qchem_colab_app.builder_backend import editing, molecule
+from qchem_colab_app.builder_backend import editing, hydrogens, molecule
 
 # 操作名 -> (編集の関数, 辞書から取り出して渡す項目)
 _OPERATIONS = {
@@ -17,9 +18,32 @@ _OPERATIONS = {
     "add_bonded_atom": (editing.add_bonded_atom, ("anchor", "element", "direction")),
     "add_atom_bonded_at": (editing.add_atom_bonded_at, ("anchor", "element", "position")),
     "add_bond": (editing.add_bond, ("first", "second")),
+    "set_bond": (editing.set_bond, ("first", "second", "order")),
+    "change_charge": (editing.change_charge, ("index", "delta")),
     "delete": (editing.delete, ("atoms", "bonds")),
     "translate": (editing.translate, ("atoms", "vector")),
 }
+
+
+def _with_hydrogens(name, request, before, after):
+    """操作の結果に、水素原子の自動追加・削除を反映する。"""
+    added = len(before.symbols)   # 追加した原子の番号
+    if name == "delete":
+        return hydrogens.delete(before, request["atoms"], request["bonds"])
+    if name == "replace_element":   # 同じ元素を指定した場合も、水素原子の数を合わせる
+        return hydrogens.adjust(after, [request["index"]],
+                                reposition=() if after == before else (request["index"],))
+    if after == before:
+        return after
+    if name == "add_atom":
+        return hydrogens.adjust(after, [added])
+    if name in ("add_bonded_atom", "add_atom_bonded_at"):
+        return hydrogens.adjust(after, [request["anchor"], added])
+    if name in ("add_bond", "set_bond"):
+        return hydrogens.adjust(after, [request["first"], request["second"]])
+    if name == "change_charge":
+        return hydrogens.adjust(after, [request["index"]], reposition=(request["index"],))
+    return after
 
 
 class BuilderSession:
@@ -77,6 +101,9 @@ class BuilderSession:
             missing = [key for key in keys if key not in request]
             if missing:
                 raise ValueError(f"操作の指定が不足しています: {', '.join(missing)}")
-            self._commit(function(self.molecule, *[request[key] for key in keys]))
+            result = function(self.molecule, *[request[key] for key in keys])
+            if request.get("autoHydrogen"):
+                result = _with_hydrogens(name, request, self.molecule, result)
+            self._commit(result)
         else:
             raise ValueError(f"対応していない操作です: {name}")

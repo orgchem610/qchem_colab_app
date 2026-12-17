@@ -38,10 +38,51 @@ def add_atom(mol, element, position):
 
 
 def replace_element(mol, index, element):
-    """原子の元素を入れ替える。座標と結合は変えない。"""
+    """原子の元素を入れ替える。元素が変わる原子の形式電荷は、0にする。
+
+    結合は変えない。結合が1本だけの原子は、結合の向きを保ったまま、新しい元素の組の結合長に合わせる
+    (水素を炭素に置き換えたとき等に、結合が短いまま残らないようにする)。それ以外の座標は変えない。
+    """
     symbols = list(mol.symbols)
     symbols[_index(mol, index)] = _element(element)
-    return replace(mol, symbols=tuple(symbols))
+    if symbols[index] == mol.symbols[index]:
+        return mol
+    formal = list(mol.formal_charges)
+    charge, formal[index] = mol.charge - formal[index], 0
+    coords = list(mol.coords)
+    partners = [j if i == index else i for i, j, _ in mol.bonds if index in (i, j)]
+    if len(partners) == 1:
+        origin = coords[partners[0]]
+        vector = [c - o for c, o in zip(coords[index], origin)]
+        norm = math.hypot(*vector)
+        if norm > 1e-6:
+            length = bond_length(symbols[partners[0]], element)
+            coords[index] = tuple(o + v / norm * length for o, v in zip(origin, vector))
+    return replace(mol, symbols=tuple(symbols), coords=tuple(coords), charge=charge,
+                   formal_charges=tuple(formal))
+
+
+def set_bond(mol, first, second, order):
+    """2原子の間の結合を、指定の次数にする(結合がなければ追加する)。"""
+    i, j = sorted((_index(mol, first), _index(mol, second)))
+    if order not in (1, 2, 3):
+        raise ValueError(f"結合次数は1・2・3で指定してください: {order}")
+    if i == j or (i, j, order) in mol.bonds:
+        return mol
+    bonds = tuple(bond for bond in mol.bonds if bond[:2] != (i, j))
+    return replace(mol, bonds=bonds + ((i, j, order),))
+
+
+def change_charge(mol, index, delta):
+    """原子の形式電荷と、分子全体の電荷を、delta(+1か-1)だけ変える。"""
+    _index(mol, index)
+    if delta not in (1, -1):
+        raise ValueError(f"電荷の増減は+1か-1で指定してください: {delta}")
+    formal = list(mol.formal_charges)
+    formal[index] += delta
+    if formal[index] > elements.ATOMIC_NUMBERS[mol.symbols[index]] or formal[index] < -4:
+        raise ValueError("これ以上は、電荷を変えられません。")
+    return replace(mol, charge=mol.charge + delta, formal_charges=tuple(formal))
 
 
 def add_bond(mol, first, second):
@@ -83,6 +124,8 @@ def delete(mol, atoms=(), bonds=()):
     return replace(
         mol,
         symbols=tuple(mol.symbols[i] for i in kept),
+        charge=mol.charge - sum(mol.formal_charges[i] for i in removed_atoms),
+        formal_charges=tuple(mol.formal_charges[i] for i in kept),
         coords=tuple(mol.coords[i] for i in kept),
         bonds=tuple((new_index[i], new_index[j], order) for i, j, order in mol.bonds
                     if (i, j) not in removed_bonds and i in new_index and j in new_index),

@@ -95,7 +95,8 @@ class BuilderPanel:
                 return
             builder_view.render_builder_view(
                 builder_view.build_state(mol, self._session.can_undo, self._session.can_redo),
-                self._callback, elements.ATOMIC_NUMBERS, self._config["default_element"]).show()
+                self._callback, elements.ATOMIC_NUMBERS, self._config["default_element"],
+                auto_hydrogen=self._config["auto_hydrogen"]).show()
 
     def _say(self, text, error=False):
         color = "#b42318" if error else "#167a2e"

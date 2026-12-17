@@ -132,7 +132,9 @@ qchem_colab_app/
 │   ├── builder_backend/            # 構造ビルダーのバックエンド(common_backendだけを使う)
 │   │   ├── __init__.py               # 説明だけ(何もimportしない)
 │   │   ├── molecule.py                 # 編集する分子のデータ・結合の判定・多重度の整合
-│   │   ├── editing.py                  # 分子の編集操作(追加・置換・結合・削除・移動)
+│   │   ├── editing.py                  # 分子の編集操作(追加・置換・結合・電荷・削除・移動)
+│   │   ├── valence.py                  # 原子価のデータと、結合次数・形式電荷の推定
+│   │   ├── hydrogens.py                # 水素原子の自動追加・削除
 │   │   └── session.py                  # 現在の分子と、戻る・進むの履歴、画面から届く操作の反映
 │   ├── gui/                        # 画面の層(ipywidgets・ColabのJavaScript連携・3D表示・SVGグラフ)
 │   │   ├── __init__.py               # 説明だけ(何もimportしない)
@@ -170,6 +172,7 @@ qchem_colab_app/
     ├── test_cube.py                  # cubeファイルの値の読み取り(common_backend)
     ├── test_gamess_input.py          # GAMESSのインプットファイルの読み書き(common_backend)
     ├── test_builder_backend.py       # 分子の編集と、戻る・進むの履歴(builder_backend)
+    ├── test_builder_chemistry.py     # 原子価・結合次数の推定・水素原子の自動追加(builder_backend)
     ├── test_builder_screen.py        # 構造ビルダーの画面と表示部分(gui。ipywidgets・Colabの代用品を使用)
     ├── test_plot_common.py          # 原子電荷の色分け・数値ラベル・電荷表・原子のクリック選択(gui。呼び出しを記録する代用品と、実物のpy3Dmolを使用)
     ├── test_geometry.py              # 結合距離・結合角・二面角(common_backend。解析解・ASEとの照合)
@@ -261,7 +264,20 @@ python3.12 -m unittest discover -s tests -p "test_*.py"
   JavaScriptは、返ってきた状態(原子・結合・戻る/進むの可否・エラー文)で描き直す。応答を待つ間は、次の操作を送らない。
 - 分子のデータ(`builder_backend.molecule.Molecule`)は変更できないデータで、編集のたびに新しく作る(戻る・進むは、過去の
   データを差し替えるだけになる)。結合は、ファイルを読み込むときだけ距離から判定し、以後はデータとして持つ。
+  結合次数と原子ごとの形式電荷は、読み込み時に`valence.perceive_orders`で推定する(単結合より0.07 Å以上短い原子対に、
+  原子価の不足分をNetworkXの最大重みマッチングで割り当てる)。画面の表示と水素の自動調整にだけ使い、計算には影響しない。
+- 全体の電荷(`Molecule.charge`)を、出力と「①」に使う。電荷ボタンは、原子の形式電荷と全体の電荷を同時に変える。
+  入力欄で全体の電荷を直接書き換えた場合、原子の形式電荷は変えない。
+- 電荷を持つ原子の原子価は、電子数が同じ中性の元素と同じとする(N+はC、O-はF)。遷移金属は原子価を定めず、
+  水素を自動で増減しない。
+- 水素の自動追加・削除(`autoHydrogen`)は、操作に関係する原子だけに適用する。構造選択の削除では、削除する原子だけに
+  結合していた水素を削除し、水素以外との結合を失った原子に水素を足す(水素を指定して削除した場合は足さない)。
+  消しゴムには適用しない。水素を置き直すときは、混成に合わせた向きにする(遷移状態や立体化学は考慮しない)。
+- 結合が1本の原子の元素を置き換えた場合は、結合長を新しい元素の組に合わせる。H2の結合長は、共有結合半径の和ではなく
+  0.74 Åとする。
   `.xyz`・`.inp`には結合の情報を書かないため、出力後の結合は、読み込む側が距離から判定する。
+- 原子の元素記号と形式電荷は、3Dmol.jsのラベルではなく、重ねたcanvasに描く(手前の原子に隠れる記号を描かないため)。
+- ボタン・モード・元素・チェックボックスの状態は`window.qchemBuilderUi`に持ち、表示を作り直しても引き継ぐ。
 - 表示は、py3Dmolのviewに`builder_editor.js`を追記して作る。3Dmol.jsの上に透明なcanvasを重ねて操作を受け取り、
   座標の変換には`modelToScreen`・`getView`を使う。原子の追加・移動の位置は、基準の原子(何もない場所のクリックでは
   分子の重心)を通り、画面に平行な平面の上で決める。空の分子では原点に置く。
@@ -379,11 +395,13 @@ GPU割り当てを消費しないよう、「ハードウェアアクセラレ�
 - **PySCF版のノートブックへの対応**: ipywidgetsが8.x系に更新された場合に備えて、UMA版の「II-0」のセルと同様のセルを
   `ColabApp.ipynb`にも追加することを検討する。
 - **2つ目の計算目的を追加するとき**: 上記「新しい計算目的を追加するときの方針」の方式を導入する。
-- **構造ビルダーの第2段階**: 結合ボタン(単・二重・三重。結合次数の表示と読み込み時の判定を含む)、
-  水素原子の自動追加・削除(元素・構造選択・結合・電荷の各ボタンで状態を共有するチェックボックス)、電荷ボタン(原子ごとの形式電荷)。
-- **構造ビルダーの第3段階**: 原子団ボタン、数値調整ボタン(結合長は平行移動、結合角・二面角は回転で調整。原子のグループは、
-  2番目に選ぶ原子(団)と直接結合している原子を基準にし、直接結合がなければ選べないようにする)、結合方向整理ボタン、
-  原子ラベルスワップボタン。
+- **構造ビルダーの第3段階**: 原子団ボタン、数値調整ボタン、結合方向整理ボタン、原子ラベルスワップボタン。
+  数値調整の仕様(利用者と合意済み):
+  - 結合長は平行移動、結合角・二面角は回転で調整する。
+  - 原子のグループは、2番目に選ぶ原子(団)と直接結合している原子を基準にする。グループと2番目の間の結合が
+    ちょうど1本の場合だけ選べる。結合が1本もない場合(別の分子)は、2番目の原子に最も近いグループ内の原子を基準にする。
+  - 3番目・4番目の原子(団)は、直前に選んだ原子(団)と直接結合していることを条件にする。
+  - グループ側につながる原子(置換基の水素など)は、自動でグループに含める。
 - **構造ビルダーのUMA版への反映**: `develop`へマージする直前に、`uma_screen`へビルダーと、`.inp`の電荷・多重度の反映を追加する
   (`.inp`の構造の読み込みは、共通部品のためUMA版でも使える)。
 - **UMA版のTS(遷移状態)探索**: `Sella`(外部パッケージ)またはASE組み込みのDimer法のどちらで実装するかは未定。
@@ -682,13 +700,13 @@ GPU割り当てを消費しないよう、「ハードウェアアクセラレ�
   - `ATOMIC_NUMBERS`
     - 目的: 元素記号から原子番号への表（H〜Xe）。読み込める元素の範囲の判定、電荷・スピン多重度の検証で使う全電子数の計算、軌道の数え上げに使う。表はここだけに置く
     - 呼出先: なし
-    - 呼出元: `builder_backend.molecule.matching_multiplicity`（定数）、`common_backend.gamess_input.format_gamess_input`（定数）、`common_backend.io_reader._read_with_ase`（定数）、`common_backend.io_reader.read_xyz`（定数）、`common_backend.io_reader.validate_charge_and_multiplicity`（定数）、`gui.builder_screen.BuilderPanel._render`（定数）、`pyscf_backend.analysis_pyscf._core_and_valence_orbital_counts`（定数）
+    - 呼出元: `builder_backend.editing.change_charge`（定数）、`builder_backend.hydrogens._outer_electrons`（定数）、`builder_backend.molecule.matching_multiplicity`（定数）、`builder_backend.valence.allowed_valences`（定数）、`common_backend.gamess_input.format_gamess_input`（定数）、`common_backend.io_reader._read_with_ase`（定数）、`common_backend.io_reader.read_xyz`（定数）、`common_backend.io_reader.validate_charge_and_multiplicity`（定数）、`gui.builder_screen.BuilderPanel._render`（定数）、`pyscf_backend.analysis_pyscf._core_and_valence_orbital_counts`（定数）
     - 関連テスト: `tests/test_elements.py`
 
   - `COVALENT_RADII`
     - 目的: 元素記号から共有結合半径[Å]への表(Cordero ら, 2008。`ase.data.covalent_radii` と同じ値)。構造ビルダーの結合の判定と結合長に使う
     - 呼出先: なし
-    - 呼出元: `builder_backend.editing._element`（定数）、`builder_backend.molecule.bond_length`（定数）
+    - 呼出元: `builder_backend.editing._element`（定数）、`builder_backend.molecule.bond_length`（定数）、`builder_backend.valence.perceive_orders`（定数）
     - 関連テスト: `tests/test_elements.py`
 
 - `energy.py`
@@ -1074,19 +1092,25 @@ GPU割り当てを消費しないよう、「ハードウェアアクセラレ�
 
   編集する分子のデータと、結合の判定。
 
-  - `Molecule(symbols=(), coords=(), bonds=(), charge=0, multiplicity=1)`
-    - 引数: 元素記号、座標[Å]、結合 (i, j, 次数)、電荷、多重度
+  - `Molecule(symbols=(), coords=(), bonds=(), charge=0, multiplicity=1, formal_charges=())`
+    - 引数: 元素記号、座標[Å]、結合 (i, j, 次数)、全体の電荷、多重度、原子ごとの形式電荷
     - 目的: 変更できない分子のデータ
     - 呼出先: なし
     - 呼出元: `from_atoms`、`builder_backend.session.BuilderSession.__init__`
     - 関連テスト: なし
 
+    - `__post_init__()`
+      - 目的: 形式電荷の足りない分を0にする
+      - 呼出先: なし
+      - 呼出元: なし
+      - 関連テスト: なし
+
   - `bond_length(symbol_a, symbol_b)`
     - 引数: 元素記号 2 つ
-    - 戻り値: 共有結合半径の和[Å]
-    - 目的: 結合の判定と、追加する原子の結合長に使う
+    - 戻り値: 標準の結合長[Å](共有結合半径の和。H2は0.74)
+    - 目的: 追加・置換する原子の結合長と、読み込み時の結合の判定に使う
     - 呼出先: `common_backend.elements.COVALENT_RADII`（定数）
-    - 呼出元: `builder_backend.editing.add_bonded_atom`、`perceive_bonds`
+    - 呼出元: `builder_backend.editing.add_bonded_atom`、`builder_backend.editing.replace_element`、`builder_backend.hydrogens.adjust`、`perceive_bonds`
     - 関連テスト: なし
 
   - `perceive_bonds(symbols, coords, tolerance)`
@@ -1100,10 +1124,10 @@ GPU割り当てを消費しないよう、「ハードウェアアクセラレ�
   - `from_atoms(symbols, coords, charge=0, multiplicity=1, tolerance=0.4)`
     - 引数: 元素記号、座標、電荷、多重度、許容幅
     - 戻り値: `Molecule`
-    - 目的: 結合を判定して分子を作る
-    - 呼出先: `Molecule`、`perceive_bonds`
+    - 目的: 結合・結合次数・形式電荷を判定して分子を作る
+    - 呼出先: `builder_backend.valence.perceive_orders`、`perceive_bonds`、`Molecule`
     - 呼出元: `builder_backend.session.BuilderSession.load`
-    - 関連テスト: `tests/test_builder_backend.py`、`tests/test_builder_screen.py`
+    - 関連テスト: `tests/test_builder_backend.py`、`tests/test_builder_chemistry.py`、`tests/test_builder_screen.py`
 
   - `matching_multiplicity(symbols, charge, multiplicity)`
     - 引数: 元素記号、電荷、多重度
@@ -1130,7 +1154,7 @@ GPU割り当てを消費しないよう、「ハードウェアアクセラレ�
     - 戻り値: 原子番号
     - 目的: 範囲を検査する。内部補助関数
     - 呼出先: なし
-    - 呼出元: `add_atom_bonded_at`、`add_bond`、`add_bonded_atom`、`delete`、`replace_element`、`translate`
+    - 呼出元: `add_atom_bonded_at`、`add_bond`、`add_bonded_atom`、`change_charge`、`delete`、`replace_element`、`set_bond`、`translate`
     - 関連テスト: なし
 
   - `_vector(values)`
@@ -1147,15 +1171,15 @@ GPU割り当てを消費しないよう、「ハードウェアアクセラレ�
     - 目的: 原子を1個追加する
     - 呼出先: `_element`、`_vector`
     - 呼出元: `add_atom_bonded_at`
-    - 関連テスト: `tests/test_builder_backend.py`
+    - 関連テスト: `tests/test_builder_backend.py`、`tests/test_builder_chemistry.py`
 
   - `replace_element(mol, index, element)`
     - 引数: 分子、原子番号、元素
     - 戻り値: 新しい分子
-    - 目的: 元素を入れ替える(座標と結合は保つ)
-    - 呼出先: `_index`、`_element`
+    - 目的: 元素を入れ替える(結合は保つ。結合が1本の原子は結合長を合わせる。形式電荷は0にする)
+    - 呼出先: `_index`、`_element`、`builder_backend.molecule.bond_length`
     - 呼出元: なし
-    - 関連テスト: `tests/test_builder_backend.py`、`tests/test_builder_screen.py`
+    - 関連テスト: `tests/test_builder_backend.py`、`tests/test_builder_chemistry.py`、`tests/test_builder_screen.py`
 
   - `add_bond(mol, first, second)`
     - 引数: 分子、原子番号 2 つ
@@ -1164,6 +1188,23 @@ GPU割り当てを消費しないよう、「ハードウェアアクセラレ�
     - 呼出先: `_index`
     - 呼出元: `add_atom_bonded_at`
     - 関連テスト: `tests/test_builder_backend.py`
+
+  - `set_bond(mol, first, second, order)`
+    - 引数: 分子、原子番号 2 つ、結合次数(1〜3)
+    - 戻り値: 新しい分子
+    - 目的: 結合を指定の次数にする(なければ追加する)
+    - 呼出先: `_index`
+    - 呼出元: なし
+    - 関連テスト: `tests/test_builder_chemistry.py`
+
+  - `change_charge(mol, index, delta)`
+    - 引数: 分子、原子番号、+1か-1
+    - 戻り値: 新しい分子
+    - 目的: 原子の形式電荷と全体の電荷を変える
+    - 技術選定・例外: ありえない電荷は ValueError
+    - 呼出先: `_index`、`common_backend.elements.ATOMIC_NUMBERS`（定数）
+    - 呼出元: なし
+    - 関連テスト: `tests/test_builder_chemistry.py`、`tests/test_builder_screen.py`
 
   - `add_atom_bonded_at(mol, anchor, element, position)`
     - 引数: 分子、結合先、元素、座標
@@ -1179,15 +1220,15 @@ GPU割り当てを消費しないよう、「ハードウェアアクセラレ�
     - 目的: 結合先から指定の向きに、共有結合半径の和だけ離して原子を追加し、結合させる
     - 呼出先: `_index`、`_vector`、`builder_backend.molecule.bond_length`、`_element`、`add_atom_bonded_at`
     - 呼出元: なし
-    - 関連テスト: `tests/test_builder_backend.py`
+    - 関連テスト: `tests/test_builder_backend.py`、`tests/test_builder_chemistry.py`
 
   - `delete(mol, atoms=(), bonds=())`
     - 引数: 分子、原子番号、結合の原子番号の組
     - 戻り値: 新しい分子
-    - 目的: 原子と結合を削除し、番号を詰める
+    - 目的: 原子と結合を削除して番号を詰め、削除した原子の形式電荷を全体の電荷から引く
     - 呼出先: `_index`
-    - 呼出元: なし
-    - 関連テスト: `tests/test_builder_backend.py`、`tests/test_builder_screen.py`
+    - 呼出元: `builder_backend.hydrogens.adjust`、`builder_backend.hydrogens.delete`
+    - 関連テスト: `tests/test_builder_backend.py`
 
   - `translate(mol, atoms, vector)`
     - 引数: 分子、原子番号、移動量
@@ -1197,9 +1238,122 @@ GPU割り当てを消費しないよう、「ハードウェアアクセラレ�
     - 呼出元: なし
     - 関連テスト: `tests/test_builder_backend.py`
 
+- `valence.py`
+
+  原子価のデータと、読み込んだ構造の結合次数・形式電荷の推定。
+
+  - `allowed_valences(symbol, charge=0)`
+    - 引数: 元素記号、形式電荷
+    - 戻り値: 原子価のタプル(定めていなければ空)
+    - 目的: 電荷を持つ原子は、電子数が同じ元素の原子価にする
+    - 呼出先: `common_backend.elements.ATOMIC_NUMBERS`（定数）
+    - 呼出元: `target_valence`
+    - 関連テスト: なし
+
+  - `target_valence(symbol, charge, bond_sum)`
+    - 引数: 元素記号、形式電荷、結合次数の和
+    - 戻り値: 満たすべき原子価(定めていなければ None)
+    - 目的: 水素の数を決める
+    - 呼出先: `allowed_valences`
+    - 呼出元: `builder_backend.hydrogens.adjust`
+    - 関連テスト: `tests/test_builder_chemistry.py`
+
+  - `_neutral_target(symbol, degree, terminals)`
+    - 引数: 元素記号、結合している原子の数、末端のO・Sの数
+    - 戻り値: 原子価
+    - 目的: 構造式で使う原子価を決める(超原子価・ニトロ基など)。内部補助関数
+    - 呼出先: なし
+    - 呼出元: `perceive_orders`
+    - 関連テスト: なし
+
+  - `perceive_orders(symbols, coords, bonds, total_charge=0)`
+    - 引数: 元素記号、座標、単結合の一覧、全体の電荷
+    - 戻り値: (結合次数を入れた結合, 形式電荷)
+    - 目的: 構造式を推定する
+    - 技術選定・例外: NetworkX の max_weight_matching を使う。一酸化炭素やアジドなど、形式電荷が隣り合う構造は正しく推定できない場合がある
+    - 呼出先: `common_backend.elements.COVALENT_RADII`（定数）、`_neutral_target`
+    - 呼出元: `builder_backend.molecule.from_atoms`
+    - 関連テスト: なし
+
+- `hydrogens.py`
+
+  水素原子の自動追加・削除。
+
+  - `_add(a, b, scale=1.0)`
+    - 引数: ベクトル2つ、倍率
+    - 戻り値: ベクトル
+    - 目的: a + b×倍率。内部補助関数
+    - 呼出先: なし
+    - 呼出元: `_directions`、`_perpendicular`、`adjust`
+    - 関連テスト: なし
+
+  - `_cross(a, b)`
+    - 引数: ベクトル2つ
+    - 戻り値: ベクトル
+    - 目的: 外積。内部補助関数
+    - 呼出先: なし
+    - 呼出元: `_directions`
+    - 関連テスト: なし
+
+  - `_unit(vector)`
+    - 引数: ベクトル
+    - 戻り値: 単位ベクトルか None
+    - 目的: 正規化する。内部補助関数
+    - 呼出先: なし
+    - 呼出元: `_directions`、`_perpendicular`、`adjust`
+    - 関連テスト: なし
+
+  - `_perpendicular(axis, hint=None)`
+    - 引数: 単位ベクトル、向きの候補
+    - 戻り値: 単位ベクトル
+    - 目的: 垂直な向きを作る。内部補助関数
+    - 呼出先: `_unit`、`_add`
+    - 呼出元: `_directions`
+    - 関連テスト: なし
+
+  - `_outer_electrons(symbol)`
+    - 引数: 元素記号
+    - 戻り値: 最外殻電子の数
+    - 目的: 非共有電子対の数の計算に使う。内部補助関数
+    - 呼出先: `common_backend.elements.ATOMIC_NUMBERS`（定数）
+    - 呼出元: `adjust`
+    - 関連テスト: なし
+
+  - `_directions(existing, count, steric, reference)`
+    - 引数: 既存の結合の向き、水素の数、電子対の数、ねじれの基準
+    - 戻り値: 向きのリスト
+    - 目的: 混成に合わせた水素の向きを作る。内部補助関数
+    - 呼出先: `_unit`、`_add`、`_perpendicular`、`_cross`
+    - 呼出元: `adjust`
+    - 関連テスト: なし
+
+  - `adjust(mol, atoms, reposition=())`
+    - 引数: 分子、対象の原子番号、置き直す原子番号
+    - 戻り値: 新しい分子
+    - 目的: 水素の数を原子価に合わせる
+    - 呼出先: `builder_backend.valence.target_valence`、`_unit`、`_add`、`_outer_electrons`、`_directions`、`builder_backend.molecule.bond_length`、`builder_backend.editing.delete`
+    - 呼出元: `delete`、`builder_backend.session._with_hydrogens`
+    - 関連テスト: なし
+
+  - `delete(mol, atoms=(), bonds=())`
+    - 引数: 分子、原子番号、結合の原子番号の組
+    - 戻り値: 新しい分子
+    - 目的: 削除して、水素を調整する
+    - 呼出先: `builder_backend.editing.delete`、`adjust`
+    - 呼出元: `builder_backend.session._with_hydrogens`
+    - 関連テスト: なし
+
 - `session.py`
 
   現在の分子と、戻る・進むの履歴。
+
+  - `_with_hydrogens(name, request, before, after)`
+    - 引数: 操作名、操作の辞書、操作の前後の分子
+    - 戻り値: 新しい分子
+    - 目的: 操作に関係する原子の水素を調整する。内部補助関数
+    - 呼出先: `builder_backend.hydrogens.delete`、`builder_backend.hydrogens.adjust`
+    - 呼出元: `BuilderSession.apply`
+    - 関連テスト: なし
 
   - `BuilderSession(bond_tolerance=0.4, history_limit=100)`
     - 引数: 結合の判定の許容幅、履歴の上限
@@ -1207,7 +1361,7 @@ GPU割り当てを消費しないよう、「ハードウェアアクセラレ�
     - 目的: 編集の状態を保持する
     - 呼出先: `builder_backend.molecule.Molecule`
     - 呼出元: `gui.builder_screen.BuilderPanel.__init__`
-    - 関連テスト: `tests/test_builder_backend.py`
+    - 関連テスト: `tests/test_builder_backend.py`、`tests/test_builder_chemistry.py`
     - `can_undo（プロパティ）`
       - 戻り値: bool
       - 目的: 戻れるか
@@ -1233,7 +1387,7 @@ GPU割り当てを消費しないよう、「ハードウェアアクセラレ�
       - 目的: 構造を置き換える(戻るで元に戻せる)
       - 呼出先: `BuilderSession._commit`、`builder_backend.molecule.from_atoms`
       - 呼出元: なし
-      - 関連テスト: `tests/test_builder_backend.py`
+      - 関連テスト: `tests/test_builder_backend.py`、`tests/test_builder_chemistry.py`
     - `set_charge_and_multiplicity(charge, multiplicity)`
       - 引数: 電荷、多重度
       - 戻り値: なし
@@ -1247,7 +1401,7 @@ GPU割り当てを消費しないよう、「ハードウェアアクセラレ�
       - 目的: 1段階戻る
       - 呼出先: なし
       - 呼出元: `BuilderSession.apply`
-      - 関連テスト: `tests/test_builder_backend.py`
+      - 関連テスト: `tests/test_builder_backend.py`、`tests/test_builder_chemistry.py`
     - `redo()`
       - 引数: なし
       - 戻り値: なし
@@ -1258,10 +1412,10 @@ GPU割り当てを消費しないよう、「ハードウェアアクセラレ�
     - `apply(request)`
       - 引数: 操作の辞書(`op` と引数)
       - 戻り値: なし
-      - 目的: 画面から届いた操作を反映する。誤りがあれば ValueError で、状態は変えない
-      - 呼出先: `BuilderSession.undo`、`BuilderSession.redo`、`BuilderSession._commit`
+      - 目的: 画面から届いた操作を反映する(`autoHydrogen` が真なら水素も調整する)。誤りがあれば ValueError で、状態は変えない
+      - 呼出先: `BuilderSession.undo`、`BuilderSession.redo`、`_with_hydrogens`、`BuilderSession._commit`
       - 呼出元: なし
-      - 関連テスト: `tests/test_builder_backend.py`
+      - 関連テスト: `tests/test_builder_backend.py`、`tests/test_builder_chemistry.py`
 
 ### gui
 
@@ -1383,8 +1537,8 @@ GPU割り当てを消費しないよう、「ハードウェアアクセラレ�
     - 呼出元: `gui.builder_screen.BuilderPanel._on_request`、`gui.builder_screen.BuilderPanel._render`
     - 関連テスト: `tests/test_builder_screen.py`
 
-  - `render_builder_view(state, callback_name, element_symbols, default_element, width=500, height=400)`
-    - 引数: 状態、コールバック名、周期表の元素記号、最初の元素、大きさ
+  - `render_builder_view(state, callback_name, element_symbols, default_element, auto_hydrogen=False, width=500, height=400)`
+    - 引数: 状態、コールバック名、周期表の元素記号、最初の元素、水素の自動追加の初期値、大きさ
     - 戻り値: py3Dmolのview
     - 目的: `builder_editor.js` を追記した表示を作る
     - 技術選定・例外: コールバック名が英数字とアンダースコア以外なら ValueError
@@ -2453,7 +2607,7 @@ YAML に選択肢と既定値を置き、既存パイプライン内の手法・
 
 - `builder.yaml`
 
-  構造ビルダーの既定の元素、結合の判定の許容幅、ダウンロード名、`.inp` の RUNTYP と `$CONTRL` 以外のグループを定義する。
+  構造ビルダーの既定の元素、水素の自動追加の初期値、結合の判定の許容幅、ダウンロード名、`.inp` の RUNTYP と `$CONTRL` 以外のグループを定義する。
 
 - `purposes.yaml`
 
@@ -2519,6 +2673,10 @@ YAML に選択肢と既定値を置き、既存パイプライン内の手法・
 - `test_builder_backend.py`
 
 	対象: `builder_backend`(結合の判定、多重度の整合、編集操作、戻る・進むの履歴、操作の辞書の検査)。
+
+- `test_builder_chemistry.py`
+
+	対象: `builder_backend.valence`・`builder_backend.hydrogens`(電荷を持つ原子の原子価、結合次数と形式電荷の推定、水素の数と向き、削除、電荷の操作)。
 
 - `test_builder_screen.py`
 
