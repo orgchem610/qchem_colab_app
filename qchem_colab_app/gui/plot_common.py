@@ -102,6 +102,11 @@ _ATOM_SELECT_SCRIPT = """
 """
 
 
+def base_sphere_radius(symbol):
+    """構造の標準の表示(ball and stick)で描く球の、おおよその半径[Å]。画面上の当たり判定に使う。"""
+    return _VDW_RADII.get(symbol, _DEFAULT_VDW_RADIUS) * _BASE_STYLE["sphere"]["scale"]
+
+
 def make_atoms_selectable(view, callback_name):
     """view の原子を、クリックで選択できるようにする(py3Dmolが作るJavaScriptに、選択の処理を追記する)。
 

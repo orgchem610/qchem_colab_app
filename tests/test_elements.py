@@ -10,7 +10,9 @@ import sys
 import unittest
 
 sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..")))
+sys.path.insert(0, os.path.dirname(__file__))
 
+import real_molecules as rm  # noqa: E402
 from qchem_colab_app.common_backend import elements, io_reader  # noqa: E402
 from qchem_colab_app.pyscf_backend import analysis_pyscf  # noqa: E402
 
@@ -36,6 +38,17 @@ class TestAtomicNumbers(unittest.TestCase):
     def test_elements_beyond_xenon_are_not_included(self):
         for symbol in ("Cs", "Ba", "Au", "Hg", "U"):
             self.assertNotIn(symbol, elements.ATOMIC_NUMBERS)
+
+
+class TestCovalentRadii(unittest.TestCase):
+    def test_every_element_has_a_radius(self):
+        self.assertEqual(set(elements.COVALENT_RADII), set(elements.ATOMIC_NUMBERS))
+
+    @unittest.skipUnless(rm.HAS_ASE, "ASEがインストールされていない")
+    def test_values_agree_with_ase(self):
+        from ase.data import covalent_radii
+        for symbol, radius in elements.COVALENT_RADII.items():
+            self.assertAlmostEqual(covalent_radii[elements.ATOMIC_NUMBERS[symbol]], radius, msg=symbol)
 
 
 class TestTheTableIsDefinedOnlyHere(unittest.TestCase):

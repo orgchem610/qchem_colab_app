@@ -11,7 +11,7 @@ PySCF版のGUI一式を組み立てるモジュール。
       差し替えやすく、また、PySCFやColabなしで計算の流れを単体テストできるようにするため)。
       このファイルは、入力値の収集、アップロードされたファイルの読み込みと検証、結果の表示、
       例外の利用者向けメッセージへの変換だけを行う。
-    - 画面はおおまかに次の4ブロックに分かれる:
+    - 画面はおおまかに次の4ブロックに分かれる(①の直前に、構造ビルダー[gui/builder_screen.py]を置く):
         ① 入力(構造ファイルのドラッグ&ドロップ/選択・計算条件)
         ② 実行ボタンとログ出力
         ③ 可視化(エネルギー推移[点をクリックで対応する構造を表示]・
@@ -41,8 +41,8 @@ import traceback
 import ipywidgets as widgets
 from IPython.display import display, clear_output
 
-from qchem_colab_app.common_backend import config_loader, io_reader, version
-from qchem_colab_app.gui import parts, inputs, outputs, plot_common
+from qchem_colab_app.common_backend import config_loader, gamess_input, io_reader, version
+from qchem_colab_app.gui import builder_screen, parts, inputs, outputs, plot_common
 from qchem_colab_app.pyscf_backend import engine, pipeline, visualizer_pyscf, analysis_pyscf
 
 
@@ -68,7 +68,36 @@ def build_app():
 
     # 構造ファイルの入力・エネルギーグラフ・振動アニメーション・ダウンロードは、
     # uma_screen.py(UMA版)と共通の部品(gui/parts.py)を使う。
-    file_input = parts.StructureFileInput(callback_prefix="qchem_drop")
+    # .inp(GAMESSのインプットファイル)と構造ビルダーは、構造と一緒に電荷・スピン多重度を指定する
+    # (.inpの指定を無視すると、+2のカチオン等が中性のまま計算されても、電子数の検証で気づけない)。
+    # その値を変えないまま別のファイルを選んだ場合は、前の構造の値が残らないように、既定値に戻す。
+    specified = {"values": None}
+
+    def _set_conditions(charge, multiplicity):
+        charge_input.set_value(charge)
+        mult_input.widget.value = multiplicity
+
+    def _on_input_file(content, filename):
+        previous, specified["values"] = specified["values"], None
+        if filename.lower().endswith(".inp"):
+            try:
+                data = gamess_input.parse_gamess_input(content.decode("utf-8", errors="replace"))
+            except ValueError:
+                return   # 読み込めない理由は、構造の表示欄に出る
+            specified["values"] = (data["charge"], data["multiplicity"])
+            _set_conditions(*specified["values"])
+        elif previous == (charge_input.value, mult_input.value):
+            _set_conditions(defaults["gui_defaults"]["charge"], defaults["gui_defaults"]["multiplicity"])
+
+    file_input = parts.StructureFileInput(callback_prefix="qchem_drop", on_received=_on_input_file)
+
+    # 構造ビルダーの「初期構造として設定する」で、①の入力を置き換える
+    def _apply_built_structure(content, filename, charge, multiplicity):
+        file_input.set_file(content, filename)
+        specified["values"] = (charge, multiplicity)
+        _set_conditions(charge, multiplicity)
+
+    builder = builder_screen.BuilderPanel(on_apply=_apply_built_structure)
 
     purpose_dd = parts.dropdown_from_list(purposes, "計算目的")
     method_dd = parts.dropdown_from_list(functionals, "計算手法")
@@ -84,6 +113,7 @@ def build_app():
 
     input_box = widgets.VBox([
         title,
+        builder.widget,
         widgets.HTML("<h4>① 構造ファイルと計算条件</h4>"),
         *file_input.widgets,
         purpose_dd, method_dd, basis_dd,

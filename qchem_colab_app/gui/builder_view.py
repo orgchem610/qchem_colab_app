@@ -1,0 +1,58 @@
+"""
+qchem_colab_app.gui.builder_view
+--------------------------------
+構造ビルダーの3D表示と操作部分(py3Dmol + gui/builder_editor.js)を作る。
+
+構造の表示は、py3Dmolが組み立てるスクリプトに、builder_editor.js を追記して描く
+(plot_common.make_atoms_selectable と同じ方式)。JavaScriptは、操作の受付・当たり判定・表示だけを行い、
+構造の変更は、Colabのコールバックを通して、Python側(builder_backend)で行う。
+"""
+
+import json
+import os
+
+from qchem_colab_app.gui import plot_common
+from qchem_colab_app.gui.colab_widgets import check_safe_id
+
+_SCRIPT_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "builder_editor.js")
+
+
+def build_state(mol, can_undo=False, can_redo=False, error=""):
+    """分子を、JavaScriptに渡す辞書にする。
+
+    mol は、symbols・coords・bonds を持つ分子(builder_backend.molecule.Molecule)。
+    """
+    return {
+        "atoms": [{"elem": symbol, "x": x, "y": y, "z": z, "r": plot_common.base_sphere_radius(symbol)}
+                  for symbol, (x, y, z) in zip(mol.symbols, mol.coords)],
+        "bonds": [list(bond) for bond in mol.bonds],
+        "canUndo": bool(can_undo),
+        "canRedo": bool(can_redo),
+        "error": error,
+    }
+
+
+def render_builder_view(state, callback_name, element_symbols, default_element,
+                        width=500, height=400):
+    """ビルダーの表示(py3Dmolのview)を作る。
+
+    state は build_state() の辞書、callback_name は操作を受け取るColabのコールバックの登録名、
+    element_symbols は周期表に出す元素記号(原子番号の順)。
+    """
+    import py3Dmol
+
+    config = {
+        "callback": check_safe_id(callback_name, "callback_name"),
+        "state": state,
+        "elements": list(element_symbols),
+        "defaultElement": default_element,
+        "baseStyle": plot_common._BASE_STYLE,
+        "selectedStyle": plot_common._SELECTED_STYLE,
+    }
+    with open(_SCRIPT_PATH, "r", encoding="utf-8") as f:
+        script = f.read()
+    view = py3Dmol.view(width=width, height=height)
+    # "<" は、HTMLのscript要素を閉じる文字列にならないように置き換える
+    view.startjs += (script + "\nqchemBuilder(viewer_UNIQUEID, "
+                     + json.dumps(config).replace("<", "\\u003c") + ");\n")
+    return view

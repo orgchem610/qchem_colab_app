@@ -189,6 +189,26 @@ class TestStructureFilePreview(_QuietPreview):
         self.assertEqual(self.inp.read(), (XYZ, "water.xyz"))
 
 
+class TestStructureFileInputOptions(_Base):
+    """構造ビルダーと組み合わせるための指定(show_preview・on_received・set_file)。"""
+
+    def test_on_received_gets_user_files_and_the_preview_can_be_turned_off(self):
+        received = []
+        part = self.gp.StructureFileInput(
+            show_preview=False, on_received=lambda content, name: received.append((content, name)))
+        part._on_file_dropped(_payload("water.xyz"))
+        self.assertEqual(received, [(XYZ, "water.xyz")])
+        self.assertEqual(part.preview_output.outputs, [])
+
+    def test_set_file_replaces_the_input_without_calling_on_received(self):
+        received = []
+        part = self.gp.StructureFileInput(on_received=lambda *args: received.append(args))
+        _capture(part.set_file, XYZ, "built.xyz")
+        self.assertEqual(part.read(), (XYZ, "built.xyz"))
+        self.assertEqual(received, [])
+        self.assertIn("built.xyz", part._status.value)
+
+
 class TestStructureFileInputOutsideColab(_QuietPreview):
     colab = False
 
@@ -641,6 +661,11 @@ class TestChargeInput(_Base):
         for _ in range(4):
             self.charge.minus_button.click()
         self.assertEqual((self.charge.value, self.charge.text.value), (-2, "-2"))
+
+    def test_set_value_updates_the_field(self):
+        charge = self.gp.ChargeInput()
+        charge.set_value(2)
+        self.assertEqual((charge.value, charge.text.value), (2, "+2"))
 
     def test_buttons_clear_the_error_message(self):
         self._type("abc")

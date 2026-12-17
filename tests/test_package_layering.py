@@ -25,11 +25,13 @@ LAYERS = {
     "common_backend": set(),
     "pyscf_backend": {"common_backend"},
     "uma_backend": {"common_backend"},
-    "gui": {"common_backend", "pyscf_backend", "uma_backend"},
+    "builder_backend": {"common_backend"},
+    "gui": {"common_backend", "pyscf_backend", "uma_backend", "builder_backend"},
 }
 
 # gui の中で、計算エンジンのパッケージを呼び出してよい「画面」と、その呼び先
-GUI_SCREENS = {"pyscf_screen": {"pyscf_backend"}, "uma_screen": {"uma_backend"}}
+GUI_SCREENS = {"pyscf_screen": {"pyscf_backend"}, "uma_screen": {"uma_backend"},
+               "builder_screen": {"builder_backend"}}
 
 # 画面の層の外(バックエンド)で、importしてはいけないライブラリ
 BACKEND_FORBIDDEN_LIBRARIES = {"ipywidgets", "IPython"}
@@ -106,7 +108,7 @@ class TestDependencyDirection(unittest.TestCase):
 
     def test_backends_do_not_use_the_screen_libraries(self):
         violations = []
-        for package in ("common_backend", "pyscf_backend", "uma_backend"):
+        for package in ("common_backend", "pyscf_backend", "uma_backend", "builder_backend"):
             for path in _python_files(package):
                 with open(path, encoding="utf-8") as f:
                     for module, _, _ in _imports(f.read()):
@@ -115,8 +117,8 @@ class TestDependencyDirection(unittest.TestCase):
         self.assertEqual(violations, [])
 
     def test_only_the_screens_call_a_calculation_package(self):
-        # gui の共通の部品(parts・inputs・outputs・colab_widgets・energy_plot・plot_common)は、
-        # pyscf_backend・uma_backend をimportしない。各画面は、自分の計算エンジンだけをimportする。
+        # gui の共通の部品(parts・inputs・outputs・colab_widgets・energy_plot・plot_common・builder_view)は、
+        # 計算エンジン・builder_backend をimportしない。各画面は、自分のバックエンドだけをimportする。
         violations = []
         for path in _python_files("gui"):
             module_name = os.path.splitext(os.path.basename(path))[0]
@@ -124,7 +126,8 @@ class TestDependencyDirection(unittest.TestCase):
             with open(path, encoding="utf-8") as f:
                 for module, names, _ in _imports(f.read()):
                     for target, _ in _project_targets(module, names):
-                        if target in ("pyscf_backend", "uma_backend") and target not in allowed_engines:
+                        if (target in ("pyscf_backend", "uma_backend", "builder_backend")
+                                and target not in allowed_engines):
                             violations.append(f"gui/{module_name}.py は {target} をimportしない")
         self.assertEqual(violations, [])
 
