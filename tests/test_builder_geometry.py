@@ -269,5 +269,64 @@ class TestSwapLabels(unittest.TestCase):
         self.assertEqual(s.molecule.symbols, ("O", "H", "H"))
 
 
+class TestRelabel(unittest.TestCase):
+    def _water(self):
+        s = session.BuilderSession()
+        s.load(["O", "H", "H"], [[0, 0, 0], [0.96, 0, 0], [-0.24, 0.93, 0]])
+        return s
+
+    def test_labels_are_reassigned_for_all_atoms_at_once(self):
+        s = self._water()
+        mol = _apply(s, op="relabel", labels=[3, 1, 2])      # 現在のO→3番、H→1番、H→2番
+        self.assertEqual(mol.symbols, ("H", "H", "O"))
+        self.assertEqual(mol.coords[2], (0.0, 0.0, 0.0))
+        self.assertEqual(mol.coords[0], (0.96, 0.0, 0.0))
+        self.assertEqual(sorted(mol.bonds), [(0, 2, 1), (1, 2, 1)])
+        s.undo()
+        self.assertEqual(s.molecule.symbols, ("O", "H", "H"))
+
+    def test_identity_does_nothing_and_swap_is_a_special_case(self):
+        s = self._water()
+        before = s.molecule
+        self.assertEqual(editing.relabel(before, [1, 2, 3]), before)
+        self.assertEqual(editing.relabel(before, [2, 1, 3]), editing.swap_labels(before, 0, 1))
+
+    def test_invalid_labels_are_refused(self):
+        mol = self._water().molecule
+        for bad in ([1, 1, 2], [0, 1, 2], [1, 2, 4], [1, 2], [1.0, 2, 3], [True, 2, 3], "123", None):
+            with self.assertRaises(ValueError, msg=repr(bad)):
+                editing.relabel(mol, bad)
+
+
+class TestBuilderDescriptions(unittest.TestCase):
+    """config/builder.yaml の descriptions が、すべてのボタン・モードを網羅していること。"""
+
+    # builder_editor.js の MODE_NAMES と同じ(ボタン -> モード)
+    MODES = {"select": ("normal", "rect", "lasso"), "bond": ("single", "double", "triple", "delete"),
+             "group": ("benzene", "cyclopropane", "cyclobutane", "cyclopentane", "chair", "boat"),
+             "erase": ("normal", "rect", "lasso"), "charge": ("plus", "minus"),
+             "measure": ("normal", "lasso"), "swap": ("exchange", "batch")}
+
+    def test_every_button_and_mode_has_a_name_and_a_description(self):
+        from qchem_colab_app.common_backend import config_loader
+        found = config_loader.load_yaml("builder.yaml")["descriptions"]
+        self.assertEqual(set(found), {"element", *self.MODES})
+        self.assertEqual(len(found["element"]), 2)
+        for tool, modes in self.MODES.items():
+            self.assertEqual(set(found[tool]), set(modes), tool)
+            for mode in modes:
+                self.assertTrue(all(isinstance(t, str) and t for t in found[tool][mode]) and len(found[tool][mode]) == 2)
+
+    def test_the_modes_match_the_script(self):
+        import re
+        from qchem_colab_app.gui import builder_view
+        text = open(builder_view._SCRIPT_PATH, encoding="utf-8").read()
+        block = text[text.index("var MODE_NAMES"):text.index("function make(")]
+        for tool, modes in self.MODES.items():
+            line = re.search(tool + r": \{(.*?)\}", block, re.S).group(1)
+            self.assertEqual(re.findall(r"(\w+): '", line), list(modes), tool)
+            self.assertNotIn("モード", line)
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -23,6 +23,7 @@ _OPERATIONS = {
     "delete": (editing.delete, ("atoms", "bonds")),
     "translate": (editing.translate, ("atoms", "vector")),
     "swap_labels": (editing.swap_labels, ("first", "second")),
+    "relabel": (editing.relabel, ("labels",)),
     "add_ring": (rings.add_ring, ("ring", "position", "axes")),
     "attach_ring": (rings.attach_ring, ("ring", "atom")),
     "fuse_ring": (rings.fuse_ring, ("ring", "bonds")),

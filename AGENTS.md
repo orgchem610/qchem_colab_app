@@ -283,14 +283,14 @@ python3.12 -m unittest discover -s tests -p "test_*.py"
 - 原子の元素記号と形式電荷は、3Dmol.jsのラベルではなく、重ねたcanvasに描く(手前の原子に隠れる記号を描かないため)。
 - ボタン・切り替え・元素・チェックボックスの状態は`window.qchemBuilderUi`に持ち、表示を作り直しても引き継ぐ。
 - 「① 構造ファイルと計算条件」の構造表示は、同じ`builder_editor.js`を表示専用(`config.readOnly`)で使い、ビルダーと同じ
-  見た目(元素記号・結合次数)にする。原子ごとの電荷は表示しない。結合は、ビルダーから渡された場合はそれを使い、
-  ファイルを選んだ場合は距離から推定する(`gui/builder_screen.render_structure_preview`)。
+  見た目(元素記号・結合次数)にする。原子ごとの電荷は表示しない。結合は、常に距離から推定する
+  (`gui/builder_screen.render_structure_preview`)。
 - 原子団の追加(`builder_backend/rings.py`): 環は炭素の座標と結合次数の表で持ち、水素は`hydrogens.adjust`で付ける。
   水素原子の置き換えでは、環の外側を向く水素(いす型ではエクアトリアル)を結合に置き換え、既存の原子から最も離れる向きを選ぶ。
   縮環では、共有する原子(結合の道)に環の原子を最もよく重ねる向きを選ぶ(2原子の共有では、結合のまわりを5°刻みで探す)。
   重ね方のずれが0.35 Å以下で、水素以外の原子との距離が1.0 Å以上、共有する両端の原子価が超えない場合だけ追加する
   (水素以外の原子の追加・削除が必要になる場合は追加しない)。芳香環を縮環する場合は、追加した結合にケクレ構造を割り当てる。
-  複数の結合は、「原子団」ボタンで何もない場所から長方形をドラッグして選ぶ(長方形に完全に含まれる結合)。
+  複数の結合は、「原子団」ボタンのドラッグで触れた結合を共有する(上の「視点の操作」の後の項を参照)。
 - 数値調整(`builder_backend/measure.py`): 選び方の検査と値の計算はPython側で行う(JavaScriptの`measure`操作で問い合わせる)。
   動かす原子は、グループと、グループ側につながる原子(置換基など)。二面角は、2番目と3番目の結合の2番目の側をまとめて回す。
   結合が環の中にあって分けられない場合は、グループとグループだけにつながる部分を動かす。スライダーは、離すまでを1つの
@@ -303,7 +303,25 @@ python3.12 -m unittest discover -s tests -p "test_*.py"
 - 表示は、py3Dmolのviewに`builder_editor.js`を追記して作る。3Dmol.jsの上に透明なcanvasを重ねて操作を受け取り、
   座標の変換には`modelToScreen`・`getView`を使う。原子の追加・移動の位置は、基準の原子(何もない場所のクリックでは
   分子の重心)を通り、画面に平行な平面の上で決める。空の分子では原点に置く。
-- 回転は右ドラッグかOption(Alt)+ドラッグ、拡大・縮小はホイール(左ドラッグは編集に使うため)。
+- 視点の操作: Option(Alt)+ドラッグで回転、右ドラッグ・Shift+ドラッグで平行移動(`viewer.translate(dx, -dy)`)、ホイールで拡大・縮小。
+  結合・消しゴム(消しゴム)・電荷・数値調整(通常選択)・原子ラベルスワップ・構造選択(通常選択)では、ふつうの左ドラッグでも回転する
+  (構造選択で、選択中の原子から始めたドラッグは、その原子の平行移動)。ドラッグの種類は、動き始め(4 px)に決める。
+  Shift+クリックの追加選択は残るが、Shift+ドラッグは平行移動に使うため、長方形・投げ縄の追加選択はできない。
+- 原子団の複数の結合の共有は、原子団ボタンのドラッグで、軌跡に触れた結合(水素との結合を除く)をすべて対象にする。
+  ドラッグ中、触れた結合は青く太く描く。
+- 構造選択の「通常選択」はクリックだけで選び、ドラッグでの範囲選択は「長方形選択」「投げ縄」で行う。
+  結合ボタンの「結合削除」は、結合のクリックだけで削除する(水素の自動調整は結合ボタンの設定に従う)。
+- 構造表示領域の下に「元素記号を表示する」を置く(ビルダーだけ。「①」では常に表示)。オフの場合は、元素記号を描かず、
+  形式電荷の記号だけを描く。原子ラベルスワップでは、元素記号の代わりにラベル(番号)を常に描く。原子を1個選んだときの
+  元素とラベルの表示(構造表示領域の下)は、この設定に関係なく表示する。
+- ファイルアップロード欄とボタンの間に、選択中のボタンとモードの機能名と説明を1行で表示する(`config/builder.yaml`の
+  `descriptions`。ボタンとモードの組ごとに、[機能名, 説明]を書く)。
+- 原子ラベルスワップは「交換」と「一括変更」を持つ。交換では、数値入力欄は原子を強調表示するだけ(選択は、原子のクリックで行い、
+  原子をクリックすると入力欄をリセットする)。一括変更では、構造表示領域の右に、元素記号・現在のラベル・変更後のラベルの表を
+  置く(現在のラベルの昇順)。入力値の検査は「原子ラベルを更新する」を押したときだけ行い、1以上原子数以下の重複しない整数
+  なら`relabel`操作で一括して付け替える。不正な行は赤く示し、「更新に失敗しました」と表示する。
+- 結合方向整理の実行後は、構造表示領域の上端に「構造を自動調整しました」を2秒間表示する。
+- 「①」の結合・結合次数は、ビルダーで作った構造も含めて、常に原子間距離から推定する。
 - 電荷・スピン多重度の入力欄の値は、操作の前に分子へ記録し、戻る・進むと一緒に戻る。構造が変わって電子数と矛盾した
   多重度は、1(偶数電子)か2(奇数電子)に直す。
 - `.inp`の`$CONTRL`(SCFTYP・ICHARG・MULT)と`$DATA`は構造から作り、ほかのグループは`config/builder.yaml`に書く
@@ -693,7 +711,7 @@ GPU割り当てを消費しないよう、「ハードウェアアクセラレ�
     - 目的: 設定読込みを一元化し、ファイルが無いときは配置を確認する日本語メッセージの `FileNotFoundError` にする
     - 呼出先: `CONFIG_DIR`（定数）
     - 呼出元: `gui.builder_screen.BuilderPanel.__init__`、`gui.builder_screen.render_structure_preview`、`gui.pyscf_screen.build_app`、`gui.uma_screen.build_app`、`pyscf_backend.engine._load_basis`、`pyscf_backend.engine._load_functional`
-    - 関連テスト: `tests/test_config.py`、`tests/test_config_loader.py`、`tests/test_gamess_input.py`、`tests/test_pipeline.py`、`tests/test_uma_config.py`
+    - 関連テスト: `tests/test_builder_geometry.py`、`tests/test_config.py`、`tests/test_config_loader.py`、`tests/test_gamess_input.py`、`tests/test_pipeline.py`、`tests/test_uma_config.py`
 
 - `cube.py`
 
@@ -1111,7 +1129,7 @@ GPU割り当てを消費しないよう、「ハードウェアアクセラレ�
     - 引数: 元素記号、座標[Å]、結合 (i, j, 次数)、全体の電荷、多重度、原子ごとの形式電荷
     - 目的: 変更できない分子のデータ
     - 呼出先: なし
-    - 呼出元: `from_atoms`、`builder_backend.rings._complete_ring`、`builder_backend.rings.fuse_ring`、`builder_backend.session.BuilderSession.__init__`、`gui.builder_screen.render_structure_preview`
+    - 呼出元: `from_atoms`、`builder_backend.rings._complete_ring`、`builder_backend.rings.fuse_ring`、`builder_backend.session.BuilderSession.__init__`
     - 関連テスト: なし
 
     - `__post_init__()`
@@ -1243,8 +1261,15 @@ GPU割り当てを消費しないよう、「ハードウェアアクセラレ�
     - 目的: 原子と結合を削除して番号を詰め、削除した原子の形式電荷を全体の電荷から引く
     - 呼出先: `_index`
     - 呼出元: `builder_backend.hydrogens.adjust`、`builder_backend.hydrogens.delete`、`builder_backend.rings.attach_ring`
-    - 関連テスト: `tests/test_builder_backend.py`
+    - 関連テスト: `tests/test_builder_backend.py`、`tests/test_builder_geometry.py`
 
+  - `relabel(mol, labels)`
+    - 引数: 分子、各原子の新しいラベル(1始まり)のリスト
+    - 戻り値: 新しい分子
+    - 目的: 全原子のラベル(入力ファイルでの順番)を一括で付け替える。位置・元素・形式電荷・結合の番号も入れ替わる
+    - 呼出先: なし
+    - 呼出元: なし
+    - 関連テスト: `tests/test_builder_geometry.py`、`tests/test_builder_screen.py`
   - `swap_labels(mol, first, second)`
     - 引数: 分子、原子番号 2 つ
     - 戻り値: 新しい分子
@@ -1783,15 +1808,15 @@ GPU割り当てを消費しないよう、「ハードウェアアクセラレ�
 
   構造ビルダーの画面。ファイルの受取り、編集表示の描画、電荷・多重度、「①」への設定、ダウンロードを受け持つ。
 
-  - `render_structure_preview(structure, bonds=None)`
-    - 引数: 構造、結合(省略時は距離から推定)
+  - `render_structure_preview(structure)`
+    - 引数: 構造
     - 戻り値: py3Dmolのview
-    - 目的: 「①」の構造表示を、ビルダーと同じ見た目で作る(原子ごとの電荷は表示しない)
-    - 呼出先: `common_backend.config_loader.load_yaml`、`builder_backend.molecule.from_atoms`、`builder_backend.molecule.Molecule`、`gui.builder_view.render_structure_view`、`gui.builder_view.build_state`
+    - 目的: 「①」の構造表示を、ビルダーと同じ見た目で作る(結合は距離から推定する。原子ごとの電荷は表示しない)
+    - 呼出先: `common_backend.config_loader.load_yaml`、`builder_backend.molecule.from_atoms`、`gui.builder_view.render_structure_view`、`gui.builder_view.build_state`
     - 呼出元: `gui.pyscf_screen.build_app`（コールバックとして登録）
     - 関連テスト: `tests/test_builder_screen.py`
   - `BuilderPanel(on_apply)`
-    - 引数: 「初期構造として設定する」の処理 `on_apply(中身, ファイル名, 電荷, 多重度, 結合)`
+    - 引数: 「初期構造として設定する」の処理 `on_apply(中身, ファイル名, 電荷, 多重度)`
     - 戻り値: `widget` を公開する画面部品
     - 目的: 開閉ボタンと、開いたときの中身を組み立てる
     - 呼出先: `common_backend.config_loader.load_yaml`、`builder_backend.session.BuilderSession`、`gui.colab_widgets.register_callback`、`BuilderPanel._on_request`（コールバックとして登録）、`gui.parts.StructureFileInput`、`BuilderPanel._on_file_received`（コールバックとして登録）、`gui.parts.ChargeInput`、`gui.parts.MultiplicityInput`、`BuilderPanel._on_open_clicked`（コールバックとして登録）、`BuilderPanel._on_apply_clicked`（コールバックとして登録）、`BuilderPanel._on_download_clicked`（コールバックとして登録）
@@ -1894,8 +1919,8 @@ GPU割り当てを消費しないよう、「ハードウェアアクセラレ�
     - 呼出元: `gui.builder_screen.BuilderPanel._on_request`、`gui.builder_screen.BuilderPanel._render`、`gui.builder_screen.render_structure_preview`
     - 関連テスト: `tests/test_builder_screen.py`
 
-  - `render_builder_view(state, callback_name, element_symbols, default_element, auto_hydrogen=False, width=500, height=400)`
-    - 引数: 状態、コールバック名、周期表の元素記号、最初の元素、水素の自動追加の初期値、大きさ
+  - `render_builder_view(state, callback_name, element_symbols, default_element, auto_hydrogen=False, descriptions=None, show_symbols=True, width=500, height=400)`
+    - 引数: 状態、コールバック名、周期表の元素記号、最初の元素、水素の自動追加の初期値、ボタンとモードの説明、元素記号の表示の初期値、大きさ
     - 戻り値: py3Dmolのview
     - 目的: `builder_editor.js` を追記した表示を作る
     - 技術選定・例外: コールバック名が英数字とアンダースコア以外なら ValueError
@@ -2162,14 +2187,14 @@ GPU割り当てを消費しないよう、「ハードウェアアクセラレ�
       - 関連テスト: なし
 
   - `StructureFileInput(callback_prefix: str = "qchem_drop", show_preview: bool = True, on_received=None, structure_renderer=None)`
-    - 引数: Colab コールバック名接頭辞、受け取った構造を表示するか、利用者がファイルを選ぶたびに呼ぶ関数 `on_received(中身, ファイル名)`、3D表示を作る関数 `structure_renderer(構造, 結合)`(省略時は ball and stick)
+    - 引数: Colab コールバック名接頭辞、受け取った構造を表示するか、利用者がファイルを選ぶたびに呼ぶ関数 `on_received(中身, ファイル名)`、3D表示を作る関数 `structure_renderer(構造)`(省略時は ball and stick)
     - 戻り値: `widgets` 属性に、Colab ではドロップ領域・状態表示・説明・構造の表示欄を、それ以外ではファイル選択ボタン（`upload`）・説明・構造の表示欄を並べる入力部品
     - 目的: ドラッグ＆ドロップ（枠をクリックしても選べる）と通常のファイル選択を統一する
     - 技術選定: Colab では `gui.colab_widgets`、それ以外では標準 FileUpload をフォールバックにする。Colab では、枠をクリックしても選べるため、枠の下のファイル選択ボタンは置かない
     - 呼出先: `gui.colab_widgets.register_callback`、`StructureFileInput._on_file_dropped`（コールバックとして登録）、`gui.colab_widgets.build_drop_zone_html`、`StructureFileInput._on_upload_changed`（コールバックとして登録）
     - 呼出元: `gui.builder_screen.BuilderPanel.__init__`、`gui.pyscf_screen.build_app`、`gui.uma_screen.build_app`
     - 関連テスト: `tests/test_gui_parts.py`
-    - `set_file(content, filename, bonds=None)`
+    - `set_file(content, filename)`
       - 引数: ファイルの中身、ファイル名
       - 戻り値: なし
       - 目的: プログラムから入力ファイルを指定する(`on_received` は呼ばない)
@@ -2980,7 +3005,7 @@ YAML に選択肢と既定値を置き、既存パイプライン内の手法・
 
 - `builder.yaml`
 
-  構造ビルダーの既定の元素、水素の自動追加の初期値(オン)、結合の判定の許容幅、ダウンロード名、`.inp` の RUNTYP と `$CONTRL` 以外のグループを定義する。
+  構造ビルダーの既定の元素、水素の自動追加・元素記号の表示の初期値(オン)、ボタンとモードごとの機能名と説明(`descriptions`)、結合の判定の許容幅、ダウンロード名、`.inp` の RUNTYP と `$CONTRL` 以外のグループを定義する。
 
 - `purposes.yaml`
 
@@ -3053,7 +3078,7 @@ YAML に選択肢と既定値を置き、既存パイプライン内の手法・
 
 - `test_builder_geometry.py`
 
-	対象: `builder_backend.rings`・`measure`・`cleanup`・`editing.swap_labels`(各環の形、水素との置換、縮環の成否、数値調整と選び方の規則、整理後の結合長・平面性・配座の保持、ラベルの入れ替え)。
+	対象: `builder_backend.rings`・`measure`・`cleanup`・`editing.swap_labels`・`editing.relabel`、`config/builder.yaml`の説明文が全ボタン・モードを網羅していること(各環の形、水素との置換、縮環の成否、数値調整と選び方の規則、整理後の結合長・平面性・配座の保持、ラベルの入れ替え)。
 
 - `test_builder_screen.py`
 

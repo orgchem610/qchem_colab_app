@@ -8,6 +8,10 @@
  * config.readOnly が真の場合は、表示専用(「① 構造ファイルと計算条件」の構造表示)。ボタンを出さず、
  * ドラッグで回転する。
  *
+ * 視点の操作: Option/Alt+ドラッグで回転、右ドラッグ・Shift+ドラッグで平行移動、ホイールで拡大・縮小。
+ * 結合・消しゴム(消しゴム)・電荷・数値調整(通常選択)・ラベルスワップ・構造選択(通常選択)では、
+ * ふつうのドラッグでも回転する(構造選択で選択中の原子からのドラッグは、その原子の平行移動)。
+ *
  * 重ねたcanvasには、原子の元素記号と、ドラッグ中の軌跡を描く。3Dmol.jsの視点はこのファイルの操作
  * (回転・拡大縮小)でしか変わらないため、視点を変えるたびに描き直す。
  */
@@ -26,14 +30,19 @@ function qchemBuilder(viewer, config) {
   var tool = saved.tool || 'element';
   var element = saved.element || config.defaultElement;
   var modes = Object.assign({select: 'normal', bond: 'single', group: 'benzene', erase: 'normal',
-                             charge: 'plus', measure: 'normal'}, saved.modes);
+                             charge: 'plus', measure: 'normal', swap: 'exchange'}, saved.modes);
+  var showSymbols = readOnly ? true : (saved.showSymbols === undefined ? config.showSymbols !== false : saved.showSymbols);
   var autoHydrogen = saved.autoHydrogen === undefined ? config.autoHydrogen : saved.autoHydrogen;
   var BOND_ORDERS = {single: 1, double: 2, triple: 3};
+  // 数値入力や表で指示した原子の強調表示(選択の橙色と区別する)
+  var highlightStyle = JSON.parse(JSON.stringify(config.selectedStyle));
+  Object.keys(highlightStyle).forEach(function (key) { highlightStyle[key].color = '#2bb5ff'; });
   var selectedAtoms = [];
   var selectedBonds = [];                     // [i, j] の配列
   var picked = {group: [], others: []};       // 数値調整で選んだ原子(グループと、2〜4番目の原子)
   var measured = null;                        // 数値調整の現在の値 {kind, value}
-  var swapFirst = null;                       // ラベル入替で、1番目に選んだ原子
+  var swapFirst = null;                       // ラベル入替(交換)で、1番目に選んだ原子
+  var highlighted = [];                       // 数値入力や表で指示した原子(選択とは別に強調する)
   var pendingValue = null;                    // 応答待ちの間に動かしたスライダーの値
   var strokeId = 0;                           // スライダーを動かし始めてから離すまでを区別する番号
   var busy = false;
@@ -43,6 +52,14 @@ function qchemBuilder(viewer, config) {
   var host = viewer.getCanvas().parentNode;
   var width = host.clientWidth || 500;
   var height = host.clientHeight || 400;
+  var root = host.parentNode;
+  var row = host;
+  if (!readOnly) {   // 構造表示領域の右隣に、ラベル一括変更の表を置く
+    row = make('div', 'display:flex;align-items:flex-start;gap:10px');
+    root.insertBefore(row, host);
+    row.appendChild(host);
+    host.style.flex = 'none';   // 出力欄が狭くても、表示欄を縮めない
+  }
 
   // ---------------------------------------------------------------- 画面の部品
   function svg(body) {
@@ -52,12 +69,14 @@ function qchemBuilder(viewer, config) {
   var ICONS = {
     select: {
       normal: svg('<path d="M6 3l12 10h-6l3 6.5-2.8 1.3-3-6.6L6 18z"/>'),
+      rect: svg('<rect x="3.5" y="5.5" width="17" height="13"/>'),
       lasso: svg('<ellipse cx="12" cy="9" rx="9" ry="6"/><circle cx="7" cy="15.5" r="1.8"/><path d="M7 17.5c0 2 1.5 3 3.5 3.5"/>')
     },
     bond: {
       single: svg('<path d="M4 12h16"/>'),
       double: svg('<path d="M4 9h16M4 15h16"/>'),
-      triple: svg('<path d="M4 7h16M4 12h16M4 17h16"/>')
+      triple: svg('<path d="M4 7h16M4 12h16M4 17h16"/>'),
+      delete: svg('<path d="M3 12h18" stroke-dasharray="3 3"/><path d="M9 7l6 10M15 7l-6 10"/>')
     },
     group: {
       benzene: svg('<path d="M12 3l7.8 4.5v9L12 21l-7.8-4.5v-9z"/><circle cx="12" cy="12" r="4.5"/>'),
@@ -73,7 +92,10 @@ function qchemBuilder(viewer, config) {
                  '<path d="M7 17.5c0 2 1.5 3 3.5 3.5" stroke-dasharray="0.1 3"/>')
     },
     cleanup: svg('<path d="M4 20L15 9"/><path d="M14 4v3M19 9h3M17.5 6.5l2-2M19 13l1.5 1.5"/>'),
-    swap: svg('<path d="M4 8h14l-4-4M20 16H6l4 4"/>'),
+    swap: {
+      exchange: svg('<path d="M4 8h14l-4-4M20 16H6l4 4"/>'),
+      batch: svg('<path d="M10 6h10M10 12h10M10 18h10"/><circle cx="5" cy="6" r="1"/><circle cx="5" cy="12" r="1"/><circle cx="5" cy="18" r="1"/>')
+    },
     charge: {
       plus: svg('<circle cx="12" cy="12" r="8.5"/><path d="M8 12h8M12 8v8"/>'),
       minus: svg('<circle cx="12" cy="12" r="8.5"/><path d="M8 12h8"/>')
@@ -87,13 +109,14 @@ function qchemBuilder(viewer, config) {
     redo: svg('<path d="M15 5l5 5-5 5"/><path d="M20 10H9.5a5 5 0 0 0 0 10H13"/>')
   };
   var MODE_NAMES = {
-    select: {normal: '通常選択', lasso: '投げ縄'},
-    bond: {single: '単結合', double: '二重結合', triple: '三重結合'},
+    select: {normal: '通常選択', rect: '長方形選択', lasso: '投げ縄'},
+    bond: {single: '単結合', double: '二重結合', triple: '三重結合', delete: '結合削除'},
     group: {benzene: 'ベンゼン環', cyclopropane: 'シクロプロパン環', cyclobutane: 'シクロブタン環',
             cyclopentane: 'シクロペンタン環', chair: 'いす型シクロヘキサン環', boat: '舟型シクロヘキサン環'},
     erase: {normal: '消しゴム', rect: '長方形', lasso: '投げ縄'},
     charge: {plus: '正電荷', minus: '負電荷'},
-    measure: {normal: '通常選択', lasso: '投げ縄'}
+    measure: {normal: '通常選択', lasso: '投げ縄'},
+    swap: {exchange: '交換', batch: '一括変更'}
   };
 
   function make(tag, style, parent) {
@@ -116,7 +139,14 @@ function qchemBuilder(viewer, config) {
 
   var toolbar = make('div', 'position:relative;z-index:30;width:' + width + 'px;padding:4px 0;white-space:nowrap');
   toolbar.className = 'qchem-builder-toolbar';
-  if (!readOnly) { host.parentNode.insertBefore(toolbar, host); }
+  // 選択中のボタンとモードの機能名と説明(1行。内容は config.descriptions で変える)
+  var describe = make('div', 'width:' + width + 'px;height:20px;line-height:20px;font:13px sans-serif;color:#333;' +
+                      'background:#fff;white-space:nowrap;overflow:hidden;text-overflow:ellipsis');
+  describe.className = 'qchem-builder-description';
+  if (!readOnly) {
+    root.insertBefore(describe, row);
+    root.insertBefore(toolbar, row);
+  }
   var buttons = {};
   function toolButton(name, title) {
     buttons[name] = button(toolbar, name, title, function () { chooseTool(name); });
@@ -129,7 +159,7 @@ function qchemBuilder(viewer, config) {
   toolButton('charge', '電荷(もう一度押すと切り替え)');
   toolButton('measure', '数値調整(もう一度押すと切り替え)');
   buttons.cleanup = button(toolbar, 'cleanup', '結合方向整理', function () { focusView(); closePopup(); send({op: 'cleanup'}); });
-  toolButton('swap', '原子ラベルスワップ');
+  toolButton('swap', '原子ラベルスワップ(もう一度押すと切り替え)');
   var TOOLS = ['element', 'select', 'bond', 'group', 'erase', 'charge', 'measure', 'swap'];
   make('span', 'display:inline-block;width:10px', toolbar);
   buttons.undo = button(toolbar, 'undo', '戻る', function () { send({op: 'undo'}); });
@@ -143,8 +173,22 @@ function qchemBuilder(viewer, config) {
   var info = make('div', 'width:' + width + 'px;min-height:19px;font:bold 14px sans-serif;color:#222');
   info.className = 'qchem-builder-info';
   var help = make('div', 'width:' + width + 'px;font:12px sans-serif;color:#666');
-  help.textContent = (readOnly ? '回転: ドラッグ' : '回転: 右ドラッグ(またはOption/Alt+ドラッグ)') +
-    ' 拡大・縮小: ホイール';
+  help.textContent = (readOnly ? '回転: ドラッグ' : '回転: Option/Alt+ドラッグ') +
+    ' 平行移動: 右ドラッグ・Shift+ドラッグ 拡大・縮小: ホイール';
+
+  // 元素記号の表示の切り替え
+  var options = make('div', 'width:' + width + 'px;font:13px sans-serif;color:#222;background:#fff;margin-top:4px');
+  var symbolLabel = make('label', 'display:inline-flex;align-items:center;gap:6px;cursor:pointer', options);
+  var symbolBox = make('input', 'margin:0', symbolLabel);
+  symbolBox.type = 'checkbox';
+  symbolBox.checked = showSymbols;
+  symbolBox.setAttribute('data-name', 'show-symbols');
+  symbolLabel.appendChild(document.createTextNode('元素記号を表示する'));
+  symbolBox.addEventListener('change', function () {
+    showSymbols = symbolBox.checked;
+    remember();
+    redraw();
+  });
 
   // 数値調整の入力欄(結合長・結合角・二面角)
   var measurePanel = make('div', 'width:' + width + 'px;font:13px sans-serif;color:#222;background:#fff;display:none');
@@ -183,17 +227,40 @@ function qchemBuilder(viewer, config) {
   labelInput.min = 1;
   labelInput.step = 1;
   labelInput.setAttribute('data-name', 'label');
+  // 入力した番号の原子は、強調表示するだけ(選択は、原子をクリックして行う)
   labelInput.addEventListener('input', function () {
     var index = Number(labelInput.value) - 1;
-    swapFirst = (index >= 0 && index < state.atoms.length && index === Math.floor(index)) ? index : null;
+    var valid = labelInput.value !== '' && index >= 0 && index < state.atoms.length && index === Math.floor(index);
+    highlighted = valid ? [index] : [];
     applyStyles();
   });
 
-  var below = readOnly ? [help] : [info, measurePanel, swapPanel, help, status];
+  // ラベルの一括変更の表(元素記号・現在のラベル・変更後のラベル)
+  var batchPanel = make('div', 'flex:none;width:330px;height:' + (height + 2) + 'px;display:none;flex-direction:column;' +
+    'border:1px solid #ccc;box-sizing:border-box;font:13px sans-serif;color:#222;background:#fff', row);
+  var scroller = make('div', 'flex:1;overflow:auto', batchPanel);
+  var table = make('table', 'width:100%;border-collapse:collapse', scroller);
+  var head = make('tr', '', make('thead', '', table));
+  ['元素記号', '現在のラベル', '変更後のラベル'].forEach(function (title) {
+    make('th', 'position:sticky;top:0;background:#eef1f6;border:1px solid #ccc;padding:3px 6px;font-weight:bold;' +
+      'font-size:12px;white-space:nowrap', head)
+      .textContent = title;
+  });
+  var tableBody = make('tbody', '', table);
+  var footer = make('div', 'padding:6px;border-top:1px solid #ccc', batchPanel);
+  var updateButton = make('button', 'height:28px;padding:0 10px;cursor:pointer', footer);
+  updateButton.type = 'button';
+  updateButton.textContent = '原子ラベルを更新する';
+  updateButton.setAttribute('data-name', 'update-labels');
+  var failure = make('span', 'margin-left:8px;color:#b42318;font-weight:bold', footer);
+  failure.setAttribute('data-name', 'update-failure');
+  var tableRows = [];
+
+  var below = readOnly ? [help] : [options, info, measurePanel, swapPanel, help, status];
   below.reduce(function (previous, node) {
-    host.parentNode.insertBefore(node, previous.nextSibling);
+    root.insertBefore(node, previous.nextSibling);
     return node;
-  }, host);
+  }, row);
   // 表示や文字の色がColabのテーマに左右されないようにする
   info.style.background = '#fff';
   help.style.background = '#fff';
@@ -212,6 +279,17 @@ function qchemBuilder(viewer, config) {
   host.style.outline = 'none';
   host.style.border = '1px solid #ccc';
   host.style.boxSizing = 'content-box';
+  var toast = make('div', 'position:absolute;top:8px;left:50%;transform:translateX(-50%);z-index:25;' +
+    'padding:6px 14px;background:rgba(30,30,30,0.85);color:#fff;font:bold 13px sans-serif;border-radius:4px;' +
+    'display:none;pointer-events:none', host);
+  toast.className = 'qchem-builder-toast';
+  var toastTimer = null;
+  function showToast(text) {
+    toast.textContent = text;
+    toast.style.display = 'block';
+    window.clearTimeout(toastTimer);
+    toastTimer = window.setTimeout(function () { toast.style.display = 'none'; }, 2000);
+  }
 
   function say(text) { status.textContent = text || ''; }
 
@@ -284,6 +362,9 @@ function qchemBuilder(viewer, config) {
       var item = button(node, name + '-' + mode, MODE_NAMES[name][mode], function () {
         modes[name] = mode;
         closePopup();
+        clearSelection();
+        buildTable();
+        applyStyles();
         refreshToolbar();
         focusView();
       });
@@ -292,7 +373,7 @@ function qchemBuilder(viewer, config) {
       item.style.cssText += ';display:flex;justify-content:flex-start;width:220px;margin:2px 0';
       if (modes[name] === mode) { item.style.background = '#dbe7ff'; }
     });
-    if (name !== 'erase') { addHydrogenCheckbox(node); }
+    if (name !== 'erase' && name !== 'measure' && name !== 'swap') { addHydrogenCheckbox(node); }
   }
 
   function chooseTool(name) {
@@ -307,17 +388,27 @@ function qchemBuilder(viewer, config) {
     tool = name;
     clearSelection();
     say('');
+    buildTable();
     applyStyles();
     refreshToolbar();
   }
 
   function remember() {
     if (readOnly) { return; }
-    window.qchemBuilderUi = {tool: tool, element: element, modes: modes, autoHydrogen: autoHydrogen};
+    window.qchemBuilderUi = {tool: tool, element: element, modes: modes, autoHydrogen: autoHydrogen,
+                             showSymbols: showSymbols};
+  }
+
+  function describeTool() {
+    var entry = config.descriptions && config.descriptions[tool];
+    if (entry && !Array.isArray(entry)) { entry = entry[modes[tool]]; }
+    describe.textContent = entry ? entry[0] + '\uff1a' + entry[1] : '';
+    describe.title = describe.textContent;
   }
 
   function refreshToolbar() {
     remember();
+    describeTool();
     buttons.element.textContent = element;
     TOOLS.slice(1).forEach(function (name) {
       buttons[name].innerHTML = MODE_NAMES[name] ? ICONS[name][modes[name]] : ICONS[name];
@@ -372,6 +463,7 @@ function qchemBuilder(viewer, config) {
     var marked = tool === 'measure' ? picked.group.concat(picked.others) : [];
     if (tool === 'swap' && swapFirst !== null) { marked = [swapFirst]; }
     marked.forEach(function (i) { viewer.setStyle({index: i}, config.selectedStyle); });
+    highlighted.forEach(function (i) { viewer.setStyle({index: i}, highlightStyle); });
     viewer.render();
     showInfo();
     showPanels();
@@ -380,7 +472,8 @@ function qchemBuilder(viewer, config) {
   // 数値調整・ラベル入替の入力欄を、現在の選択と値に合わせる
   function showPanels() {
     measurePanel.style.display = tool === 'measure' ? 'block' : 'none';
-    swapPanel.style.display = tool === 'swap' ? 'block' : 'none';
+    swapPanel.style.display = tool === 'swap' && modes.swap === 'exchange' ? 'block' : 'none';
+    batchPanel.style.display = tool === 'swap' && modes.swap === 'batch' ? 'flex' : 'none';
     MEASURES.forEach(function (row) {
       var field = fields[row[0]];
       var active = !!measured && measured.kind === row[0];
@@ -393,8 +486,51 @@ function qchemBuilder(viewer, config) {
       field.range.value = value;
       if (document.activeElement !== field.number) { field.number.value = value.toFixed(field.digits); }
     });
-    if (document.activeElement !== labelInput) { labelInput.value = swapFirst === null ? '' : swapFirst + 1; }
   }
+  // ラベル一括変更の表を、現在の構造から作り直す(1原子1行、現在のラベルの昇順)
+  function buildTable() {
+    tableBody.textContent = '';
+    tableRows = [];
+    failure.textContent = '';
+    if (!(tool === 'swap' && modes.swap === 'batch')) { return; }
+    state.atoms.forEach(function (atom, i) {
+      var tr = make('tr', '', tableBody);
+      var cell = 'border:1px solid #ddd;padding:2px 6px;';
+      var symbol = make('td', cell + 'cursor:pointer;text-align:center', tr);
+      var current = make('td', cell + 'cursor:pointer;text-align:center', tr);
+      var input = make('input', 'width:80px', make('td', cell + 'text-align:center', tr));
+      symbol.textContent = atom.elem;
+      current.textContent = String(i + 1);
+      input.type = 'text';
+      input.value = String(i + 1);
+      input.setAttribute('inputmode', 'numeric');
+      input.setAttribute('data-name', 'new-label-' + (i + 1));
+      [symbol, current].forEach(function (node) { node.addEventListener('click', function () { highlightRow(i); }); });
+      input.addEventListener('focus', function () { highlightRow(i); });
+      input.addEventListener('input', function () { highlightRow(i); });
+      tableRows.push({tr: tr, input: input});
+    });
+  }
+  function highlightRow(i) {
+    highlighted = [i];
+    tableRows.forEach(function (row, k) { row.tr.style.outline = k === i ? '2px solid #2bb5ff' : ''; });
+    applyStyles();
+  }
+  // 「原子ラベルを更新する」: ここで初めて入力値を検査する(1以上n以下の重複しない整数)
+  updateButton.addEventListener('click', function () {
+    var count = state.atoms.length, labels = [], bad = {}, seen = {};
+    tableRows.forEach(function (row, i) {
+      var text = row.input.value.trim();
+      var value = /^[0-9]+$/.test(text) ? parseInt(text, 10) : NaN;
+      labels.push(value);
+      if (value >= 1 && value <= count) { seen[value] = (seen[value] || 0) + 1; } else { bad[i] = true; }
+    });
+    labels.forEach(function (value, i) { if (seen[value] > 1) { bad[i] = true; } });
+    tableRows.forEach(function (row, i) { row.tr.style.background = bad[i] ? '#fdd' : ''; });
+    if (Object.keys(bad).length) { failure.textContent = '更新に失敗しました'; return; }
+    failure.textContent = '';
+    send({op: 'relabel', labels: labels});
+  });
   function bondOrder(pair) {
     var found = state.bonds.filter(function (b) { return b[0] === pair[0] && b[1] === pair[1]; })[0];
     return found ? found[2] : 1;
@@ -424,7 +560,9 @@ function qchemBuilder(viewer, config) {
       });
       if (hidden) { return; }
       // ラベル入替では、元素記号の代わりに原子ラベル(番号)を表示する
-      var text = tool === 'swap' && !readOnly ? String(i + 1) : state.atoms[i].elem + chargeText(state.atoms[i].q);
+      var text = tool === 'swap' && !readOnly ? String(i + 1) :
+        (showSymbols ? state.atoms[i].elem : '') + chargeText(state.atoms[i].q);
+      if (!text) { return; }
       ctx.font = 'bold ' + Math.max(9, Math.min(16, a.r * 0.95)) + 'px sans-serif';
       ctx.lineWidth = 3;
       ctx.strokeStyle = 'rgba(0,0,0,0.75)';
@@ -452,6 +590,7 @@ function qchemBuilder(viewer, config) {
   }
   function rebuild() {
     setModel(atomSpecs());
+    buildTable();
     applyStyles();
   }
   // 視点を構造に合わせる。編集では、空の構造や小さい分子が大きく表示されすぎないように、
@@ -602,6 +741,8 @@ function qchemBuilder(viewer, config) {
     picked = {group: [], others: []};
     measured = null;
     swapFirst = null;
+    highlighted = [];
+    labelInput.value = '';
     pendingValue = null;
   }
   function select(found, keep) {
@@ -657,6 +798,8 @@ function qchemBuilder(viewer, config) {
       if (request.op !== 'translate' || next.error) { clearSelection(); }
       if (wasEmpty && (request.op === 'undo' || request.op === 'redo')) { fit(); } else { rebuild(); }
     }
+    if (request.op === 'cleanup' && !next.error) { showToast('構造を自動調整しました'); }
+    if (request.op === 'relabel' && next.error) { failure.textContent = '更新に失敗しました'; }
     refreshToolbar();
     say(next.error);
   }
@@ -695,6 +838,27 @@ function qchemBuilder(viewer, config) {
     drawPreview(g, p);
     ctx.restore();
   }
+  // ふつうの左ドラッグで、表示を回転する操作
+  function dragRotates(g) {
+    if (tool === 'select') { return modes.select === 'normal' && !isTranslate(g); }
+    return tool === 'bond' || tool === 'charge' || tool === 'swap' ||
+      (tool === 'erase' && modes.erase === 'normal') || (tool === 'measure' && modes.measure === 'normal');
+  }
+  function segmentsDistance(a, b, c, d) {
+    if (crossing(a, b, c, d)) { return 0; }
+    return Math.min(segmentDistance(a, c, d), segmentDistance(b, c, d), segmentDistance(c, a, b), segmentDistance(d, a, b));
+  }
+  // 原子団のドラッグで、軌跡の線分 a-b に触れた結合(水素との結合を除く)を、触れた結合の一覧に加える
+  function touch(g, a, b) {
+    state.bonds.forEach(function (bond) {
+      if (state.atoms[bond[0]].elem === 'H' || state.atoms[bond[1]].elem === 'H') { return; }
+      var reach = BOND_PX + 2 * (bond[2] - 1);
+      var known = g.touched.some(function (t) { return t[0] === bond[0] && t[1] === bond[1]; });
+      if (!known && segmentsDistance(a, b, g.atoms[bond[0]], g.atoms[bond[1]]) <= reach) {
+        g.touched.push([bond[0], bond[1]]);
+      }
+    });
+  }
   function isLasso() {
     return (tool === 'select' && modes.select === 'lasso') || (tool === 'erase' && modes.erase === 'lasso') ||
       (tool === 'measure' && modes.measure === 'lasso' && !picked.group.length);
@@ -717,10 +881,27 @@ function qchemBuilder(viewer, config) {
       ctx.beginPath();
       g.path.forEach(function (point, k) { ctx[k ? 'lineTo' : 'moveTo'](point.x, point.y); });
       ctx.stroke();
-    } else if ((tool === 'select' || tool === 'group' || (tool === 'erase' && modes.erase === 'rect') ||
-                (tool === 'measure' && !picked.group.length)) && onEmpty) {
+    } else if (tool === 'group') {   // 触れた結合を青く太く示し、軌跡を破線で描く
+      ctx.save();
+      ctx.setLineDash([]);
+      ctx.lineWidth = 8;
+      ctx.lineCap = 'round';
+      ctx.strokeStyle = 'rgba(29,95,209,0.6)';
+      g.touched.forEach(function (bond) {
+        var a = g.atoms[bond[0]], b = g.atoms[bond[1]];
+        ctx.beginPath();
+        ctx.moveTo(a.x, a.y);
+        ctx.lineTo(b.x, b.y);
+        ctx.stroke();
+      });
+      ctx.restore();
+      ctx.beginPath();
+      g.path.forEach(function (point, k) { ctx[k ? 'lineTo' : 'moveTo'](point.x, point.y); });
+      ctx.stroke();
+    } else if (((tool === 'select' && modes.select === 'rect') || (tool === 'erase' && modes.erase === 'rect')) &&
+               onEmpty) {
       ctx.strokeRect(g.start.x, g.start.y, p.x - g.start.x, p.y - g.start.y);
-    } else if (tool === 'element' || (tool === 'bond' && g.atom >= 0)) {
+    } else if (tool === 'element') {
       var from = g.atom >= 0 ? g.atoms[g.atom] : g.start;
       ctx.beginPath();
       ctx.moveTo(from.x, from.y);
@@ -766,7 +947,7 @@ function qchemBuilder(viewer, config) {
     } else if (modes.select === 'lasso') {
       var loop = loopOf(g.path);
       if (loop) { select(inside(function (q) { return inPolygon(q, loop); }, g.atoms), g.shift); }
-    } else if (g.atom < 0 && !g.bond) {
+    } else if (modes.select === 'rect' && g.atom < 0 && !g.bond) {
       select(inside(inRectangle(g.start, p), g.atoms), g.shift);
     }
   }
@@ -784,15 +965,13 @@ function qchemBuilder(viewer, config) {
     }
   }
 
-  function finishBond(g, p) {
-    var order = BOND_ORDERS[modes.bond];
-    if (!g.moved) {
-      if (g.atom < 0 && g.bond) { send({op: 'set_bond', first: g.bond[0], second: g.bond[1], order: order}); }
-      return;
-    }
-    var end = hitAtom(p, g.atoms);
-    if (g.atom >= 0 && end >= 0 && end !== g.atom) {
-      send({op: 'set_bond', first: g.atom, second: end, order: order});
+  // 結合をクリックして、次数を変える(結合削除では、その結合を削除する)
+  function finishBond(g) {
+    if (g.moved || g.atom >= 0 || !g.bond) { return; }
+    if (modes.bond === 'delete') {
+      send({op: 'delete', atoms: [], bonds: [g.bond]});
+    } else {
+      send({op: 'set_bond', first: g.bond[0], second: g.bond[1], order: BOND_ORDERS[modes.bond]});
     }
   }
 
@@ -804,11 +983,8 @@ function qchemBuilder(viewer, config) {
 
   function finishGroup(g, p) {
     var ring = modes.group;
-    if (g.moved) {   // 何もない場所からのドラッグで、複数の結合を囲む
-      if (g.atom < 0 && !g.bond) {
-        var bonds = inside(inRectangle(g.start, p), g.atoms).bonds;
-        if (bonds.length) { send({op: 'fuse_ring', ring: ring, bonds: bonds}); }
-      }
+    if (g.moved) {   // ドラッグで触れた結合を、すべて共有する環を追加する
+      if (g.touched.length) { send({op: 'fuse_ring', ring: ring, bonds: g.touched}); }
     } else if (g.atom >= 0) {
       send({op: 'attach_ring', ring: ring, atom: g.atom});
     } else if (g.bond) {
@@ -828,26 +1004,30 @@ function qchemBuilder(viewer, config) {
       else if (picked.others.length < 3) { measureRequest(picked.group, picked.others.concat([g.atom])); }
       return;
     }
-    if (picked.group.length) { return; }
-    var contains = null;
-    if (modes.measure === 'lasso') {
-      var loop = loopOf(g.path);
-      if (loop) { contains = function (q) { return inPolygon(q, loop); }; }
-    } else if (g.atom < 0 && !g.bond) {
-      contains = inRectangle(g.start, p);
-    }
-    if (contains) {
-      var atoms = inside(contains, g.atoms).atoms;
+    if (picked.group.length || modes.measure !== 'lasso') { return; }
+    var loop = loopOf(g.path);
+    if (loop) {
+      var atoms = inside(function (q) { return inPolygon(q, loop); }, g.atoms).atoms;
       if (atoms.length) { measureRequest(atoms, []); }
     }
   }
 
+  // 交換: 2個の原子を順にクリックして、ラベルを入れ替える(一括変更は、右の表で行う)
   function finishSwap(g) {
-    if (g.moved) { return; }
+    if (g.moved || modes.swap !== 'exchange') { return; }
+    if (g.atom >= 0) {   // 数値入力欄の番号は、原子をクリックしたらリセットする
+      labelInput.value = '';
+      highlighted = [];
+    }
     if (g.atom < 0 || g.atom === swapFirst) { swapFirst = null; }
     else if (swapFirst === null) { swapFirst = g.atom; }
     else { send({op: 'swap_labels', first: swapFirst, second: g.atom}); return; }
     applyStyles();
+  }
+
+  function pan(dx, dy) {
+    viewer.translate(dx, -dy);   // 3Dmol.jsは、上向きを正とする
+    redraw();
   }
 
   function turn(dx, dy) {
@@ -871,13 +1051,16 @@ function qchemBuilder(viewer, config) {
     closePopup();
     host.focus({preventScroll: true});
     var p = pointerOf(e);
-    if (e.button === 2 || (e.button === 0 && (e.altKey || readOnly))) {
+    if (e.button === 2 || (e.button === 0 && readOnly && e.shiftKey)) {
+      gesture = {pan: true, last: p};
+    } else if (e.button === 0 && (e.altKey || readOnly)) {
       gesture = {rotate: true, last: p};
     } else if (e.button === 0 && !busy) {
       var atoms = projectAtoms();
       gesture = {start: p, path: [p], atoms: atoms, atom: hitAtom(p, atoms), bond: null,
-                 moved: false, shift: e.shiftKey};
+                 moved: false, shift: e.shiftKey, touched: []};
       if (gesture.atom < 0) { gesture.bond = hitBond(p, atoms); }
+      if (tool === 'group') { touch(gesture, p, p); }
     } else {
       return;
     }
@@ -886,12 +1069,20 @@ function qchemBuilder(viewer, config) {
   overlay.addEventListener('pointermove', function (e) {
     if (!gesture) { return; }
     var p = pointerOf(e);
-    if (gesture.rotate) {
-      turn(p.x - gesture.last.x, p.y - gesture.last.y);
+    if (!gesture.rotate && !gesture.pan && !gesture.moved && distance(p, gesture.start) > DRAG_PX) {
+      gesture.moved = true;
+      // Shift+ドラッグは平行移動、一部のツールのふつうのドラッグは回転にする
+      if (gesture.shift) { gesture = {pan: true, last: gesture.start}; }
+      else if (dragRotates(gesture)) { gesture = {rotate: true, last: gesture.start}; }
+    }
+    if (gesture.rotate || gesture.pan) {
+      (gesture.rotate ? turn : pan)(p.x - gesture.last.x, p.y - gesture.last.y);
       gesture.last = p;
       return;
     }
-    if (distance(p, gesture.start) > DRAG_PX) { gesture.moved = true; }
+    if (gesture.moved && tool === 'group') {
+      touch(gesture, gesture.path[gesture.path.length - 1], p);
+    }
     if (distance(p, gesture.path[gesture.path.length - 1]) > 3) { gesture.path.push(p); }
     redraw(gesture, p);
   });
@@ -899,12 +1090,12 @@ function qchemBuilder(viewer, config) {
     var g = gesture;
     gesture = null;
     redraw();
-    if (!g || g.rotate) { return; }
+    if (!g || g.rotate || g.pan) { return; }
     var p = pointerOf(e);
     if (distance(p, g.path[g.path.length - 1]) > 0) { g.path.push(p); }
     if (tool === 'element') { finishElement(g, p); }
     else if (tool === 'select') { finishSelect(g, p); }
-    else if (tool === 'bond') { finishBond(g, p); }
+    else if (tool === 'bond') { finishBond(g); }
     else if (tool === 'group') { finishGroup(g, p); }
     else if (tool === 'charge') { finishCharge(g); }
     else if (tool === 'measure') { finishMeasure(g, p); }
@@ -938,7 +1129,7 @@ function qchemBuilder(viewer, config) {
       }
     }
   }
-  if (!readOnly) { host.parentNode.addEventListener('keydown', onKey); }
+  if (!readOnly) { root.addEventListener('keydown', onKey); }
 
   refreshToolbar();
   fit();

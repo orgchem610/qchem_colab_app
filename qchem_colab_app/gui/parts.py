@@ -163,14 +163,12 @@ class StructureFileInput:
 
     show_preview=False にすると、表示欄への自動表示をしない(別の表示欄を持つ部品が使う)。
     on_received(中身[bytes], ファイル名) は、利用者がファイルを選ぶたびに呼ぶ(set_file() では呼ばない)。
-    structure_renderer(構造, 結合) を指定すると、3D表示をその関数で作る(指定しなければ、ball and stick)。
-    結合は set_file() で指定したもので、利用者がファイルを選んだ場合は None。
+    structure_renderer(構造) を指定すると、3D表示をその関数で作る(指定しなければ、ball and stick)。
     """
 
     def __init__(self, callback_prefix="qchem_drop", show_preview=True, on_received=None,
                  structure_renderer=None):
         self._structure_renderer = structure_renderer
-        self._bonds = None
         self._show_preview = show_preview
         self._on_received = on_received
         self._dropped_file = None
@@ -240,9 +238,8 @@ class StructureFileInput:
         elif change["name"] == "value":
             self._clear_preview()
 
-    def set_file(self, content, filename, bonds=None):
+    def set_file(self, content, filename):
         """プログラムから、入力ファイルを指定する(構造ビルダーで作成した構造を渡すときに使う)。"""
-        self._bonds = bonds
         self._dropped_file = {"name": filename, "content": content}
         self._status.value = (
             f"<span style='color:#167a2e'>✓ {html.escape(filename)} を設定しました。</span>")
@@ -251,7 +248,6 @@ class StructureFileInput:
 
     def _notify_received(self):
         """利用者がファイルを選んだ後の処理(構造の表示と、on_received の呼び出し)。"""
-        self._bonds = None
         if self._show_preview:
             self._update_preview()
         if self._on_received is not None:
@@ -273,7 +269,7 @@ class StructureFileInput:
                 if self._structure_renderer is None:
                     view = plot_common.render_single_structure(structure.symbols, structure.coords)
                 else:
-                    view = self._structure_renderer(structure, self._bonds)
+                    view = self._structure_renderer(structure)
                 view.show()
             except (io_reader.StructureError, ValueError) as e:
                 print("構造を表示できませんでした。ファイルの形式・内容をご確認ください:")

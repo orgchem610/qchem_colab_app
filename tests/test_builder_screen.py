@@ -101,6 +101,13 @@ class TestBuilderPanel(unittest.TestCase):
         state = self._request({"op": "set_geometry", "group": [1], "others": [0], "value": 1.2})
         self.assertEqual((state["measure"]["kind"], round(state["measure"]["value"], 3)), ("length", 1.2))
 
+    def test_relabel_reorders_the_atoms_and_rejects_invalid_labels(self):
+        self._drop("water.xyz", XYZ)
+        state = self._request({"op": "relabel", "labels": [3, 1, 2]})
+        self.assertEqual([a["elem"] for a in state["atoms"]], ["H", "H", "O"])
+        for bad in ([1, 1, 2], [1, 2, 4], [1, 2], ["1", "2", "3"]):
+            self.assertTrue(self._request({"op": "relabel", "labels": bad})["error"])
+
     def test_an_invalid_request_returns_the_current_structure_with_a_message(self):
         self._drop("water.xyz", XYZ)
         state = self._request({"op": "replace_element", "index": 7, "element": "C"})
@@ -113,10 +120,9 @@ class TestBuilderPanel(unittest.TestCase):
         self._drop("water.xyz", XYZ)
         self.panel.charge_input.set_value(2)
         self.panel.apply_button.click()
-        content, filename, charge, multiplicity, bonds = self.applied[0]
+        content, filename, charge, multiplicity = self.applied[0]
         self.assertTrue(content.startswith(b"3\n"))
         self.assertEqual((filename, charge, multiplicity), ("input.xyz", 2, 1))
-        self.assertEqual(bonds, ((0, 1, 1), (0, 2, 1)))
 
     def test_download_in_both_formats(self):
         self._drop("water.xyz", XYZ)
@@ -145,13 +151,12 @@ class TestStructurePreview(unittest.TestCase):
             ["O", "H", "H"], [[0, 0, 0], [0.96, 0, 0], [-0.24, 0.93, 0]])
 
     @unittest.skipUnless(rm.HAS_PY3DMOL, "py3Dmolがインストールされていない")
-    def test_bonds_are_estimated_unless_given(self):
+    def test_bonds_are_always_estimated_from_the_distances(self):
         import json
-        for bonds, expected in ((None, [[0, 1, 1], [0, 2, 1]]), (((1, 2, 1),), [[1, 2, 1]])):
-            js = self.screen.render_structure_preview(self.structure, bonds).startjs
-            config = json.loads(js.rsplit("qchemBuilder(viewer_UNIQUEID, ", 1)[1].rsplit(");", 1)[0])
-            self.assertEqual((config["readOnly"], config["state"]["bonds"]), (True, expected))
-            self.assertTrue(all(atom["q"] == 0 for atom in config["state"]["atoms"]))
+        js = self.screen.render_structure_preview(self.structure).startjs
+        config = json.loads(js.rsplit("qchemBuilder(viewer_UNIQUEID, ", 1)[1].rsplit(");", 1)[0])
+        self.assertEqual((config["readOnly"], config["state"]["bonds"]), (True, [[0, 1, 1], [0, 2, 1]]))
+        self.assertTrue(all(atom["q"] == 0 for atom in config["state"]["atoms"]))
 
 
 class TestBuilderView(unittest.TestCase):

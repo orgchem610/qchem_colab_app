@@ -6,7 +6,7 @@ qchem_colab_app.gui.builder_screen
 
 構造の編集は builder_backend が行い、この画面は、ファイルの受取り、編集表示(gui/builder_view.py)の描画、
 電荷・スピン多重度の入力、「①への設定」とダウンロードを受け持つ。計算エンジンは呼び出さない。
-「①への設定」の処理は、呼び出し側が on_apply(中身, ファイル名, 電荷, 多重度, 結合) として渡す。
+「①への設定」の処理は、呼び出し側が on_apply(中身, ファイル名, 電荷, 多重度) として渡す。
 「①」の構造表示を、ビルダーと同じ見た目にする関数(render_structure_preview)も持つ。
 """
 
@@ -26,18 +26,13 @@ _OPEN_LABEL = "構造ビルダーを開く"
 _CLOSE_LABEL = "構造ビルダーを閉じる"
 
 
-def render_structure_preview(structure, bonds=None):
+def render_structure_preview(structure):
     """「① 構造ファイルと計算条件」の構造表示を、ビルダーと同じ見た目で作る。
 
-    bonds はビルダーで指定した結合。None の場合(ファイルを選んだ場合)は、原子間距離から推定する。
-    原子ごとの電荷は表示しない。
+    結合・結合次数は、原子間距離から推定する(ビルダーで作った構造も同じ)。原子ごとの電荷は表示しない。
     """
-    if bonds is None:
-        tolerance = config_loader.load_yaml("builder.yaml")["bond_tolerance_angstrom"]
-        mol = molecule.from_atoms(structure.symbols, structure.coords, tolerance=tolerance)
-    else:
-        mol = molecule.Molecule(tuple(structure.symbols),
-                                tuple(tuple(position) for position in structure.coords), tuple(bonds))
+    tolerance = config_loader.load_yaml("builder.yaml")["bond_tolerance_angstrom"]
+    mol = molecule.from_atoms(structure.symbols, structure.coords, tolerance=tolerance)
     return builder_view.render_structure_view(builder_view.build_state(mol))
 
 
@@ -112,7 +107,8 @@ class BuilderPanel:
             builder_view.render_builder_view(
                 builder_view.build_state(mol, self._session.can_undo, self._session.can_redo),
                 self._callback, elements.ATOMIC_NUMBERS, self._config["default_element"],
-                auto_hydrogen=self._config["auto_hydrogen"]).show()
+                auto_hydrogen=self._config["auto_hydrogen"], descriptions=self._config["descriptions"],
+                show_symbols=self._config["show_symbols"]).show()
 
     def _say(self, text, error=False):
         color = "#b42318" if error else "#167a2e"
@@ -197,7 +193,7 @@ class BuilderPanel:
             self._say("原子がありません。構造を作成してください。", error=True)
             return
         self._on_apply(self._xyz_text(mol).encode("utf-8"), f"{self._file_stem()}.xyz",
-                       mol.charge, mol.multiplicity, mol.bonds)
+                       mol.charge, mol.multiplicity)
         self._say("「① 構造ファイルと計算条件」に設定しました。")
 
     def _on_download_clicked(self, _):

@@ -93,8 +93,8 @@ def build_app():
                                           structure_renderer=builder_screen.render_structure_preview)
 
     # 構造ビルダーの「初期構造として設定する」で、①の入力を置き換える
-    def _apply_built_structure(content, filename, charge, multiplicity, bonds):
-        file_input.set_file(content, filename, bonds)
+    def _apply_built_structure(content, filename, charge, multiplicity):
+        file_input.set_file(content, filename)
         specified["values"] = (charge, multiplicity)
         _set_conditions(charge, multiplicity)
 

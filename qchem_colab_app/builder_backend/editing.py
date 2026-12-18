@@ -146,6 +146,29 @@ def swap_labels(mol, first, second):
     )
 
 
+def relabel(mol, labels):
+    """全原子のラベル(入力ファイルでの順番。1始まり)を、一括で付け替える。
+
+    labels[i] は、現在の i 番目(0始まり)の原子の、新しいラベル。1〜原子数の重複しない整数でなければならない。
+    """
+    count = len(mol.symbols)
+    if (not isinstance(labels, (list, tuple)) or len(labels) != count
+            or any(not isinstance(v, int) or isinstance(v, bool) for v in labels)
+            or sorted(labels) != list(range(1, count + 1))):
+        raise ValueError("ラベルは、1以上原子数以下の重複しない整数で指定してください。")
+    new = [v - 1 for v in labels]          # 現在の番号 -> 新しい番号
+    old = [0] * count                       # 新しい番号 -> 現在の番号
+    for index, target in enumerate(new):
+        old[target] = index
+    return replace(
+        mol,
+        symbols=tuple(mol.symbols[k] for k in old),
+        coords=tuple(mol.coords[k] for k in old),
+        formal_charges=tuple(mol.formal_charges[k] for k in old),
+        bonds=tuple(sorted((*sorted((new[a], new[b])), n) for a, b, n in mol.bonds)),
+    )
+
+
 def translate(mol, atoms, vector):
     """指定した原子を平行移動する。"""
     moved = {_index(mol, i) for i in atoms}

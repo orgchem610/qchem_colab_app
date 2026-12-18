@@ -36,12 +36,13 @@ def build_state(mol, can_undo=False, can_redo=False, error="", measure=None):
 
 
 def render_builder_view(state, callback_name, element_symbols, default_element,
-                        auto_hydrogen=False, width=500, height=400):
+                        auto_hydrogen=False, descriptions=None, show_symbols=True, width=500, height=400):
     """ビルダーの表示(py3Dmolのview)を作る。
 
     state は build_state() の辞書、callback_name は操作を受け取るColabのコールバックの登録名、
     element_symbols は周期表に出す元素記号(原子番号の順)。auto_hydrogen は、
-    「自動で水素原子を追加・削除する」の最初の状態。
+    「自動で水素原子を追加・削除する」の最初の状態。descriptions は、選択中のボタンとモードの機能名と説明
+    (config/builder.yaml の descriptions)。show_symbols は、「元素記号を表示する」の最初の状態。
     """
     return _view({
         "callback": check_safe_id(callback_name, "callback_name"),
@@ -49,6 +50,8 @@ def render_builder_view(state, callback_name, element_symbols, default_element,
         "elements": list(element_symbols),
         "defaultElement": default_element,
         "autoHydrogen": bool(auto_hydrogen),
+        "descriptions": descriptions or {},
+        "showSymbols": bool(show_symbols),
     }, width, height)
 
 

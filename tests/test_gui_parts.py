@@ -208,21 +208,21 @@ class TestStructureFileInputOptions(_Base):
         self.assertEqual(received, [])
         self.assertIn("built.xyz", part._status.value)
 
-    def test_structure_renderer_gets_the_given_bonds_and_forgets_them_for_a_new_file(self):
+    def test_structure_renderer_is_used_for_the_preview(self):
         calls = []
 
         class _View:
             def show(self):
                 pass
 
-        def renderer(structure, bonds):
-            calls.append((list(structure.symbols), bonds))
+        def renderer(structure):
+            calls.append(list(structure.symbols))
             return _View()
 
         part = self.gp.StructureFileInput(structure_renderer=renderer)
-        _capture(part.set_file, XYZ, "built.xyz", ((0, 1, 2),))
+        _capture(part.set_file, XYZ, "built.xyz")
         _capture(part._on_file_dropped, _payload("water.xyz"))
-        self.assertEqual(calls, [(["O", "H", "H"], ((0, 1, 2),)), (["O", "H", "H"], None)])
+        self.assertEqual(calls, [["O", "H", "H"], ["O", "H", "H"]])
 
 
 class TestStructureFileInputOutsideColab(_QuietPreview):
