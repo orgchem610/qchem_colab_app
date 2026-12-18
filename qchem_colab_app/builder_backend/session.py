@@ -9,7 +9,7 @@ builder_backend.session
 
 from dataclasses import replace
 
-from qchem_colab_app.builder_backend import editing, hydrogens, molecule
+from qchem_colab_app.builder_backend import cleanup, editing, hydrogens, measure, molecule, rings
 
 # 操作名 -> (編集の関数, 辞書から取り出して渡す項目)
 _OPERATIONS = {
@@ -22,6 +22,12 @@ _OPERATIONS = {
     "change_charge": (editing.change_charge, ("index", "delta")),
     "delete": (editing.delete, ("atoms", "bonds")),
     "translate": (editing.translate, ("atoms", "vector")),
+    "swap_labels": (editing.swap_labels, ("first", "second")),
+    "add_ring": (rings.add_ring, ("ring", "position", "axes")),
+    "attach_ring": (rings.attach_ring, ("ring", "atom")),
+    "fuse_ring": (rings.fuse_ring, ("ring", "bonds")),
+    "set_geometry": (measure.set_value, ("group", "others", "value")),
+    "cleanup": (cleanup.clean, ()),
 }
 
 
@@ -55,6 +61,7 @@ class BuilderSession:
         self._history_limit = history_limit
         self._undo = []
         self._redo = []
+        self._stroke = None   # 続けて動かしている調整(スライダー)の識別子
 
     @property
     def can_undo(self):
@@ -79,6 +86,10 @@ class BuilderSession:
         """現在の分子の電荷・スピン多重度を書き換える(構造の変更ではないため、履歴には残さない)。"""
         self.molecule = replace(self.molecule, charge=int(charge), multiplicity=int(multiplicity))
 
+    def measure(self, request):
+        """選んだ原子の結合長・結合角・二面角を返す((種類, 値))。選び方の誤りは ValueError。"""
+        return measure.measure(self.molecule, request.get("group") or [], request.get("others") or [])
+
     def undo(self):
         if self._undo:
             self._redo.append(self.molecule)
@@ -92,6 +103,8 @@ class BuilderSession:
     def apply(self, request):
         """画面から届いた操作を反映する。指定に誤りがあれば ValueError を送出し、状態は変えない。"""
         name = request.get("op") if isinstance(request, dict) else None
+        stroke = request.get("stroke") if name == "set_geometry" else None
+        previous_stroke, self._stroke = self._stroke, None
         if name == "undo":
             self.undo()
         elif name == "redo":
@@ -101,9 +114,14 @@ class BuilderSession:
             missing = [key for key in keys if key not in request]
             if missing:
                 raise ValueError(f"操作の指定が不足しています: {', '.join(missing)}")
-            result = function(self.molecule, *[request[key] for key in keys])
+            options = {"auto": bool(request.get("autoHydrogen"))} if name == "fuse_ring" else {}
+            result = function(self.molecule, *[request[key] for key in keys], **options)
             if request.get("autoHydrogen"):
                 result = _with_hydrogens(name, request, self.molecule, result)
-            self._commit(result)
+            if stroke is not None and stroke == previous_stroke:
+                self.molecule = result   # 同じスライダー操作は、「戻る」の1段階にまとめる
+            else:
+                self._commit(result)
+            self._stroke = stroke
         else:
             raise ValueError(f"対応していない操作です: {name}")

@@ -88,6 +88,19 @@ class TestBuilderPanel(unittest.TestCase):
         self.assertEqual(([a["q"] for a in state["atoms"]], len(state["atoms"])), ([-1, 0], 2))
         self.assertEqual(self.panel.charge_input.value, -1)
 
+    def test_measure_returns_the_value_without_changing_the_structure(self):
+        self._drop("water.xyz", XYZ)
+        state = self._request({"op": "measure", "group": [1], "others": [0, 2]})
+        self.assertEqual(state["measure"]["kind"], "angle")
+        self.assertAlmostEqual(state["measure"]["value"], 104.5, delta=1.0)
+        bad = self._request({"op": "measure", "group": [1], "others": [0, 1]})
+        self.assertTrue(bad["error"])
+
+    def test_set_geometry_returns_the_new_value(self):
+        self._drop("water.xyz", XYZ)
+        state = self._request({"op": "set_geometry", "group": [1], "others": [0], "value": 1.2})
+        self.assertEqual((state["measure"]["kind"], round(state["measure"]["value"], 3)), ("length", 1.2))
+
     def test_an_invalid_request_returns_the_current_structure_with_a_message(self):
         self._drop("water.xyz", XYZ)
         state = self._request({"op": "replace_element", "index": 7, "element": "C"})
@@ -100,9 +113,10 @@ class TestBuilderPanel(unittest.TestCase):
         self._drop("water.xyz", XYZ)
         self.panel.charge_input.set_value(2)
         self.panel.apply_button.click()
-        content, filename, charge, multiplicity = self.applied[0]
+        content, filename, charge, multiplicity, bonds = self.applied[0]
         self.assertTrue(content.startswith(b"3\n"))
         self.assertEqual((filename, charge, multiplicity), ("input.xyz", 2, 1))
+        self.assertEqual(bonds, ((0, 1, 1), (0, 2, 1)))
 
     def test_download_in_both_formats(self):
         self._drop("water.xyz", XYZ)
@@ -119,6 +133,25 @@ class TestBuilderPanel(unittest.TestCase):
         self.panel.download_button.click()
         self.assertEqual(self.env.downloaded, [])
         self.assertIn("b42318", self.panel.message.value)
+
+
+class TestStructurePreview(unittest.TestCase):
+    """「①」の構造表示(ビルダーと同じ見た目。原子ごとの電荷は表示しない)。"""
+
+    def setUp(self):
+        from qchem_colab_app.common_backend import io_reader
+        from qchem_colab_app.gui import builder_screen
+        self.screen, self.structure = builder_screen, io_reader.Structure(
+            ["O", "H", "H"], [[0, 0, 0], [0.96, 0, 0], [-0.24, 0.93, 0]])
+
+    @unittest.skipUnless(rm.HAS_PY3DMOL, "py3Dmolがインストールされていない")
+    def test_bonds_are_estimated_unless_given(self):
+        import json
+        for bonds, expected in ((None, [[0, 1, 1], [0, 2, 1]]), (((1, 2, 1),), [[1, 2, 1]])):
+            js = self.screen.render_structure_preview(self.structure, bonds).startjs
+            config = json.loads(js.rsplit("qchemBuilder(viewer_UNIQUEID, ", 1)[1].rsplit(");", 1)[0])
+            self.assertEqual((config["readOnly"], config["state"]["bonds"]), (True, expected))
+            self.assertTrue(all(atom["q"] == 0 for atom in config["state"]["atoms"]))
 
 
 class TestBuilderView(unittest.TestCase):

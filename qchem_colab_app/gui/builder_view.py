@@ -17,10 +17,11 @@ from qchem_colab_app.gui.colab_widgets import check_safe_id
 _SCRIPT_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "builder_editor.js")
 
 
-def build_state(mol, can_undo=False, can_redo=False, error=""):
+def build_state(mol, can_undo=False, can_redo=False, error="", measure=None):
     """分子を、JavaScriptに渡す辞書にする。
 
     mol は、symbols・coords・bonds・formal_charges を持つ分子(builder_backend.molecule.Molecule)。
+    measure は、数値調整で選んでいる原子の (種類, 値)。
     """
     return {
         "atoms": [{"elem": symbol, "x": x, "y": y, "z": z, "q": charge,
@@ -30,6 +31,7 @@ def build_state(mol, can_undo=False, can_redo=False, error=""):
         "canUndo": bool(can_undo),
         "canRedo": bool(can_redo),
         "error": error,
+        "measure": {"kind": measure[0], "value": measure[1]} if measure else None,
     }
 
 
@@ -41,17 +43,29 @@ def render_builder_view(state, callback_name, element_symbols, default_element,
     element_symbols は周期表に出す元素記号(原子番号の順)。auto_hydrogen は、
     「自動で水素原子を追加・削除する」の最初の状態。
     """
-    import py3Dmol
-
-    config = {
+    return _view({
         "callback": check_safe_id(callback_name, "callback_name"),
         "state": state,
         "elements": list(element_symbols),
         "defaultElement": default_element,
         "autoHydrogen": bool(auto_hydrogen),
-        "baseStyle": plot_common._BASE_STYLE,
-        "selectedStyle": plot_common._SELECTED_STYLE,
-    }
+    }, width, height)
+
+
+def render_structure_view(state, width=500, height=400):
+    """表示専用のview(ビルダーと同じ見た目で、元素記号と結合次数を表示する)を作る。
+
+    原子ごとの電荷は表示しない。コールバックを使わないため、Colab以外でも表示できる。
+    """
+    atoms = [{**atom, "q": 0} for atom in state["atoms"]]
+    return _view({"readOnly": True, "state": {**state, "atoms": atoms}, "elements": [],
+                  "defaultElement": "", "autoHydrogen": False}, width, height)
+
+
+def _view(config, width, height):
+    import py3Dmol
+
+    config = {**config, "baseStyle": plot_common._BASE_STYLE, "selectedStyle": plot_common._SELECTED_STYLE}
     with open(_SCRIPT_PATH, "r", encoding="utf-8") as f:
         script = f.read()
     view = py3Dmol.view(width=width, height=height)

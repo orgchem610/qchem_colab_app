@@ -89,11 +89,12 @@ def build_app():
         elif previous == (charge_input.value, mult_input.value):
             _set_conditions(defaults["gui_defaults"]["charge"], defaults["gui_defaults"]["multiplicity"])
 
-    file_input = parts.StructureFileInput(callback_prefix="qchem_drop", on_received=_on_input_file)
+    file_input = parts.StructureFileInput(callback_prefix="qchem_drop", on_received=_on_input_file,
+                                          structure_renderer=builder_screen.render_structure_preview)
 
     # 構造ビルダーの「初期構造として設定する」で、①の入力を置き換える
-    def _apply_built_structure(content, filename, charge, multiplicity):
-        file_input.set_file(content, filename)
+    def _apply_built_structure(content, filename, charge, multiplicity, bonds):
+        file_input.set_file(content, filename, bonds)
         specified["values"] = (charge, multiplicity)
         _set_conditions(charge, multiplicity)
 

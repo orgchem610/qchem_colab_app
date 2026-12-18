@@ -132,6 +132,20 @@ def delete(mol, atoms=(), bonds=()):
     )
 
 
+def swap_labels(mol, first, second):
+    """2原子の番号(入力ファイルでの順番)を入れ替える。原子の位置と結合は変えない。"""
+    i, j = _index(mol, first), _index(mol, second)
+    order = list(range(len(mol.symbols)))
+    order[i], order[j] = j, i
+    return replace(
+        mol,
+        symbols=tuple(mol.symbols[k] for k in order),
+        coords=tuple(mol.coords[k] for k in order),
+        formal_charges=tuple(mol.formal_charges[k] for k in order),
+        bonds=tuple(sorted((*sorted((order[a], order[b])), n) for a, b, n in mol.bonds)),
+    )
+
+
 def translate(mol, atoms, vector):
     """指定した原子を平行移動する。"""
     moved = {_index(mol, i) for i in atoms}

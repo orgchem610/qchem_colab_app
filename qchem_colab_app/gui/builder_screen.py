@@ -6,7 +6,8 @@ qchem_colab_app.gui.builder_screen
 
 構造の編集は builder_backend が行い、この画面は、ファイルの受取り、編集表示(gui/builder_view.py)の描画、
 電荷・スピン多重度の入力、「①への設定」とダウンロードを受け持つ。計算エンジンは呼び出さない。
-「①への設定」の処理は、呼び出し側が on_apply(中身, ファイル名, 電荷, 多重度) として渡す。
+「①への設定」の処理は、呼び出し側が on_apply(中身, ファイル名, 電荷, 多重度, 結合) として渡す。
+「①」の構造表示を、ビルダーと同じ見た目にする関数(render_structure_preview)も持つ。
 """
 
 import html
@@ -23,6 +24,21 @@ from qchem_colab_app.gui import builder_view, colab_widgets, inputs, outputs, pa
 
 _OPEN_LABEL = "構造ビルダーを開く"
 _CLOSE_LABEL = "構造ビルダーを閉じる"
+
+
+def render_structure_preview(structure, bonds=None):
+    """「① 構造ファイルと計算条件」の構造表示を、ビルダーと同じ見た目で作る。
+
+    bonds はビルダーで指定した結合。None の場合(ファイルを選んだ場合)は、原子間距離から推定する。
+    原子ごとの電荷は表示しない。
+    """
+    if bonds is None:
+        tolerance = config_loader.load_yaml("builder.yaml")["bond_tolerance_angstrom"]
+        mol = molecule.from_atoms(structure.symbols, structure.coords, tolerance=tolerance)
+    else:
+        mol = molecule.Molecule(tuple(structure.symbols),
+                                tuple(tuple(position) for position in structure.coords), tuple(bonds))
+    return builder_view.render_structure_view(builder_view.build_state(mol))
 
 
 class BuilderPanel:
@@ -135,17 +151,24 @@ class BuilderPanel:
         self._render()
 
     def _on_request(self, request):
-        """JavaScriptから呼ばれる。操作を反映して、新しい状態を返す。"""
-        error = ""
+        """JavaScriptから呼ばれる。操作を反映して、新しい状態を返す。
+
+        "measure" は、構造を変えずに、選んだ原子の結合長・結合角・二面角を返す操作。
+        """
+        error, measured = "", None
         try:
-            self._store_values()
-            self._session.apply(request)
-            self._show_values()
-            self._say("")
-        except (ValueError, TypeError, KeyError) as e:
+            name = request.get("op")
+            if name != "measure":
+                self._store_values()
+                self._session.apply(request)
+                self._show_values()
+                self._say("")
+            if name in ("measure", "set_geometry"):
+                measured = self._session.measure(request)
+        except (ValueError, TypeError, KeyError, AttributeError) as e:
             error = str(e)
         return JSON(builder_view.build_state(
-            self._session.molecule, self._session.can_undo, self._session.can_redo, error))
+            self._session.molecule, self._session.can_undo, self._session.can_redo, error, measured))
 
     # --- ①への設定とダウンロード --------------------------------------------------
 
@@ -174,7 +197,7 @@ class BuilderPanel:
             self._say("原子がありません。構造を作成してください。", error=True)
             return
         self._on_apply(self._xyz_text(mol).encode("utf-8"), f"{self._file_stem()}.xyz",
-                       mol.charge, mol.multiplicity)
+                       mol.charge, mol.multiplicity, mol.bonds)
         self._say("「① 構造ファイルと計算条件」に設定しました。")
 
     def _on_download_clicked(self, _):
