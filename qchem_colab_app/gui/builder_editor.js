@@ -9,8 +9,9 @@
  * ドラッグで回転する。
  *
  * 視点の操作: Option/Alt+ドラッグで回転、右ドラッグ・Shift+ドラッグで平行移動、ホイールで拡大・縮小。
- * 結合・消しゴム(消しゴム)・電荷・数値調整(通常選択)・ラベルスワップ・構造選択(通常選択)では、
+ * 結合(原子も結合もない場所から)・消しゴム(消しゴム)・電荷・数値調整(通常)・ラベルスワップ・構造選択(通常選択)では、
  * ふつうのドラッグでも回転する(構造選択で選択中の原子からのドラッグは、その原子の平行移動)。
+ * 構造選択の長方形選択・投げ縄選択では、Ctrl/Command+ドラッグで追加選択する。
  *
  * 重ねたcanvasには、原子の元素記号と、ドラッグ中の軌跡を描く。3Dmol.jsの視点はこのファイルの操作
  * (回転・拡大縮小)でしか変わらないため、視点を変えるたびに描き直す。
@@ -31,7 +32,10 @@ function qchemBuilder(viewer, config) {
   var element = saved.element || config.defaultElement;
   var modes = Object.assign({select: 'normal', bond: 'single', group: 'benzene', erase: 'normal',
                              charge: 'plus', measure: 'normal', swap: 'exchange'}, saved.modes);
-  var showSymbols = readOnly ? true : (saved.showSymbols === undefined ? config.showSymbols !== false : saved.showSymbols);
+  // 元素記号の表示は、ビルダーと「①」の表示専用で、別々に覚える
+  var savedPreview = (readOnly && window.qchemPreviewUi) || {};
+  var showSymbols = readOnly ? savedPreview.showSymbols !== false :
+    (saved.showSymbols === undefined ? config.showSymbols !== false : saved.showSymbols);
   var autoHydrogen = saved.autoHydrogen === undefined ? config.autoHydrogen : saved.autoHydrogen;
   var BOND_ORDERS = {single: 1, double: 2, triple: 3};
   // 数値入力や表で指示した原子の強調表示(選択の橙色と区別する)
@@ -109,13 +113,13 @@ function qchemBuilder(viewer, config) {
     redo: svg('<path d="M15 5l5 5-5 5"/><path d="M20 10H9.5a5 5 0 0 0 0 10H13"/>')
   };
   var MODE_NAMES = {
-    select: {normal: '通常選択', rect: '長方形選択', lasso: '投げ縄'},
+    select: {normal: '通常選択', rect: '長方形選択', lasso: '投げ縄選択'},
     bond: {single: '単結合', double: '二重結合', triple: '三重結合', delete: '結合削除'},
-    group: {benzene: 'ベンゼン環', cyclopropane: 'シクロプロパン環', cyclobutane: 'シクロブタン環',
-            cyclopentane: 'シクロペンタン環', chair: 'いす型シクロヘキサン環', boat: '舟型シクロヘキサン環'},
-    erase: {normal: '消しゴム', rect: '長方形', lasso: '投げ縄'},
+    group: {benzene: 'ベンゼン', cyclopropane: 'シクロプロパン', cyclobutane: 'シクロブタン',
+            cyclopentane: 'シクロペンタン', chair: 'いす型シクロヘキサン', boat: '舟型シクロヘキサン'},
+    erase: {normal: '消しゴム', rect: '長方形削除', lasso: '投げ縄削除'},
     charge: {plus: '正電荷', minus: '負電荷'},
-    measure: {normal: '通常選択', lasso: '投げ縄'},
+    measure: {normal: '通常', lasso: '投げ縄'},
     swap: {exchange: '交換', batch: '一括変更'}
   };
 
@@ -174,7 +178,7 @@ function qchemBuilder(viewer, config) {
   info.className = 'qchem-builder-info';
   var help = make('div', 'width:' + width + 'px;font:12px sans-serif;color:#666');
   help.textContent = (readOnly ? '回転: ドラッグ' : '回転: Option/Alt+ドラッグ') +
-    ' 平行移動: 右ドラッグ・Shift+ドラッグ 拡大・縮小: ホイール';
+    ', 平行移動: 右ドラッグ・Shift+ドラッグ, 拡大・縮小: ホイール';
 
   // 元素記号の表示の切り替え
   var options = make('div', 'width:' + width + 'px;font:13px sans-serif;color:#222;background:#fff;margin-top:4px');
@@ -256,7 +260,7 @@ function qchemBuilder(viewer, config) {
   failure.setAttribute('data-name', 'update-failure');
   var tableRows = [];
 
-  var below = readOnly ? [help] : [options, info, measurePanel, swapPanel, help, status];
+  var below = readOnly ? [options, info, help] : [options, info, measurePanel, swapPanel, help, status];
   below.reduce(function (previous, node) {
     root.insertBefore(node, previous.nextSibling);
     return node;
@@ -394,7 +398,7 @@ function qchemBuilder(viewer, config) {
   }
 
   function remember() {
-    if (readOnly) { return; }
+    if (readOnly) { window.qchemPreviewUi = {showSymbols: showSymbols}; return; }
     window.qchemBuilderUi = {tool: tool, element: element, modes: modes, autoHydrogen: autoHydrogen,
                              showSymbols: showSymbols};
   }
@@ -538,7 +542,9 @@ function qchemBuilder(viewer, config) {
   // 構造選択で原子を1個だけ選んでいる場合に、元素記号と原子ラベル(入力ファイルでの原子の順番)を表示する
   function showInfo() {
     var index = null;
-    if (tool === 'select' && selectedAtoms.length === 1 && !selectedBonds.length) { index = selectedAtoms[0]; }
+    if ((readOnly || tool === 'select') && selectedAtoms.length === 1 && !selectedBonds.length) {
+      index = selectedAtoms[0];
+    }
     if (tool === 'swap') { index = swapFirst; }
     info.textContent = index === null ? '' :
       '元素: ' + state.atoms[index].elem + '\u3000ラベル: ' + (index + 1);
@@ -840,8 +846,10 @@ function qchemBuilder(viewer, config) {
   }
   // ふつうの左ドラッグで、表示を回転する操作
   function dragRotates(g) {
+    if (readOnly) { return true; }
     if (tool === 'select') { return modes.select === 'normal' && !isTranslate(g); }
-    return tool === 'bond' || tool === 'charge' || tool === 'swap' ||
+    if (tool === 'bond') { return g.atom < 0 && !g.bond; }   // 原子も結合もない場所から始めたドラッグだけ
+    return tool === 'charge' || tool === 'swap' ||
       (tool === 'erase' && modes.erase === 'normal') || (tool === 'measure' && modes.measure === 'normal');
   }
   function segmentsDistance(a, b, c, d) {
@@ -901,7 +909,7 @@ function qchemBuilder(viewer, config) {
     } else if (((tool === 'select' && modes.select === 'rect') || (tool === 'erase' && modes.erase === 'rect')) &&
                onEmpty) {
       ctx.strokeRect(g.start.x, g.start.y, p.x - g.start.x, p.y - g.start.y);
-    } else if (tool === 'element') {
+    } else if (tool === 'element' || (tool === 'bond' && g.atom >= 0 && modes.bond !== 'delete')) {
       var from = g.atom >= 0 ? g.atoms[g.atom] : g.start;
       ctx.beginPath();
       ctx.moveTo(from.x, from.y);
@@ -937,8 +945,9 @@ function qchemBuilder(viewer, config) {
 
   function finishSelect(g, p) {
     var one = {atoms: g.atom >= 0 ? [g.atom] : [], bonds: (g.atom < 0 && g.bond) ? [g.bond] : []};
+    var keep = g.shift || g.additive;   // クリックは Shift、ドラッグは Ctrl/Command で追加選択する
     if (!g.moved) {
-      select(one, g.shift);
+      select(one, keep);
     } else if (isTranslate(g)) {
       var grabbed = state.atoms[g.atom];
       var target = planePoint(grabbed, {x: g.atoms[g.atom].x + p.x - g.start.x,
@@ -946,9 +955,9 @@ function qchemBuilder(viewer, config) {
       send({op: 'translate', atoms: selectedAtoms.slice(), vector: vectorFrom(grabbed, target)});
     } else if (modes.select === 'lasso') {
       var loop = loopOf(g.path);
-      if (loop) { select(inside(function (q) { return inPolygon(q, loop); }, g.atoms), g.shift); }
+      if (loop) { select(inside(function (q) { return inPolygon(q, loop); }, g.atoms), keep); }
     } else if (modes.select === 'rect' && g.atom < 0 && !g.bond) {
-      select(inside(inRectangle(g.start, p), g.atoms), g.shift);
+      select(inside(inRectangle(g.start, p), g.atoms), keep);
     }
   }
 
@@ -965,13 +974,18 @@ function qchemBuilder(viewer, config) {
     }
   }
 
-  // 結合をクリックして、次数を変える(結合削除では、その結合を削除する)
-  function finishBond(g) {
-    if (g.moved || g.atom >= 0 || !g.bond) { return; }
-    if (modes.bond === 'delete') {
-      send({op: 'delete', atoms: [], bonds: [g.bond]});
-    } else {
-      send({op: 'set_bond', first: g.bond[0], second: g.bond[1], order: BOND_ORDERS[modes.bond]});
+  // 結合のクリック、または原子から原子へのドラッグで、次数を変える(結合削除では、結合のクリックだけで削除する)
+  function finishBond(g, p) {
+    var order = BOND_ORDERS[modes.bond];
+    if (!g.moved) {
+      if (g.atom >= 0 || !g.bond) { return; }
+      if (modes.bond === 'delete') { send({op: 'delete', atoms: [], bonds: [g.bond]}); }
+      else { send({op: 'set_bond', first: g.bond[0], second: g.bond[1], order: order}); }
+      return;
+    }
+    var end = hitAtom(p, g.atoms);
+    if (modes.bond !== 'delete' && g.atom >= 0 && end >= 0 && end !== g.atom) {
+      send({op: 'set_bond', first: g.atom, second: end, order: order});
     }
   }
 
@@ -1012,9 +1026,24 @@ function qchemBuilder(viewer, config) {
     }
   }
 
+  // 表示専用: 原子をクリックすると、その元素と原子ラベルを表示する(何もない場所のクリックで、解除する)
+  function finishPreview(g) {
+    if (g.moved) { return; }
+    selectedAtoms = g.atom >= 0 ? [g.atom] : [];
+    applyStyles();
+  }
+
   // 交換: 2個の原子を順にクリックして、ラベルを入れ替える(一括変更は、右の表で行う)
   function finishSwap(g) {
-    if (g.moved || modes.swap !== 'exchange') { return; }
+    if (g.moved) { return; }
+    if (modes.swap === 'batch') {   // 表の「変更後のラベル」に、カーソルを置く
+      if (g.atom >= 0 && tableRows[g.atom]) {
+        tableRows[g.atom].input.focus();
+        tableRows[g.atom].input.select();
+      }
+      return;
+    }
+    if (modes.swap !== 'exchange') { return; }
     if (g.atom >= 0) {   // 数値入力欄の番号は、原子をクリックしたらリセットする
       labelInput.value = '';
       highlighted = [];
@@ -1051,14 +1080,14 @@ function qchemBuilder(viewer, config) {
     closePopup();
     host.focus({preventScroll: true});
     var p = pointerOf(e);
-    if (e.button === 2 || (e.button === 0 && readOnly && e.shiftKey)) {
+    if (e.button === 2) {
       gesture = {pan: true, last: p};
-    } else if (e.button === 0 && (e.altKey || readOnly)) {
+    } else if (e.button === 0 && e.altKey) {
       gesture = {rotate: true, last: p};
     } else if (e.button === 0 && !busy) {
       var atoms = projectAtoms();
       gesture = {start: p, path: [p], atoms: atoms, atom: hitAtom(p, atoms), bond: null,
-                 moved: false, shift: e.shiftKey, touched: []};
+                 moved: false, shift: e.shiftKey, additive: e.ctrlKey || e.metaKey, touched: []};
       if (gesture.atom < 0) { gesture.bond = hitBond(p, atoms); }
       if (tool === 'group') { touch(gesture, p, p); }
     } else {
@@ -1093,9 +1122,10 @@ function qchemBuilder(viewer, config) {
     if (!g || g.rotate || g.pan) { return; }
     var p = pointerOf(e);
     if (distance(p, g.path[g.path.length - 1]) > 0) { g.path.push(p); }
-    if (tool === 'element') { finishElement(g, p); }
+    if (readOnly) { finishPreview(g); }
+    else if (tool === 'element') { finishElement(g, p); }
     else if (tool === 'select') { finishSelect(g, p); }
-    else if (tool === 'bond') { finishBond(g); }
+    else if (tool === 'bond') { finishBond(g, p); }
     else if (tool === 'group') { finishGroup(g, p); }
     else if (tool === 'charge') { finishCharge(g); }
     else if (tool === 'measure') { finishMeasure(g, p); }

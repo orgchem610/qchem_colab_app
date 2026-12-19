@@ -147,7 +147,7 @@ qchem_colab_app/
 │   │   ├── inputs.py                  # 画面の入力まわりの関数(アップロードされたファイルの取り出し・読み込みと検証・電荷の表示と読み取り)
 │   │   ├── outputs.py                 # 画面の出力まわりの関数(ダウンロード名・ダウンロード項目)
 │   │   ├── parts.py                   # 共通の画面部品(ファイル入力・グラフ+構造表示・振動・ダウンロード・電荷入力・スピン多重度入力)
-│   │   ├── builder_screen.py           # 構造ビルダーの画面(pyscf_screenの中に置く。builder_backendを呼び出す)
+│   │   ├── builder_screen.py           # 構造ビルダーの画面(PySCF版・UMA版の中に置く。builder_backendを呼び出す)
 │   │   ├── builder_view.py             # 構造ビルダーの編集表示(py3Dmol+builder_editor.js)を作る
 │   │   ├── builder_editor.js           # 構造ビルダーのブラウザ側(操作の受付・当たり判定・表示)
 │   │   ├── pyscf_screen.py             # PySCF版の画面(ColabApp.ipynbから呼ぶ。pyscf_backendを呼び出す)
@@ -232,7 +232,7 @@ python3.12 -m unittest discover -s tests -p "test_*.py"
   計算エンジンのパッケージをimportせず、エネルギー・座標・振動数などのプレーンな値だけを受け取る。エンジンごとに違う部分
   (構造表示の見出しに足す情報など)は、部品に関数を渡して差し替える。計算エンジンを呼び出すのは、各画面
   (`pyscf_screen`・`uma_screen`)だけ。構造ビルダーの画面(`gui/builder_screen.py`)は、計算の画面の中に置き、
-  「ビルド→計算」を1つのノートブックでできるようにする(現在はPySCF版だけ)。
+  「ビルド→計算」を1つのノートブックでできるようにする(PySCF版・UMA版の両方)。
 - ノートブックが読み込んでよいのは、(1)`gui`の画面と、(2)環境準備用の関数(`uma_backend.uma_hf`)だけ。(2)は、トークンを
   画面(ウィジェット)に置かない設計のため、ノートブックのセルが直接受け取る(画面の関心事ではない)。
 
@@ -292,7 +292,7 @@ python3.12 -m unittest discover -s tests -p "test_*.py"
   (水素以外の原子の追加・削除が必要になる場合は追加しない)。芳香環を縮環する場合は、追加した結合にケクレ構造を割り当てる。
   複数の結合は、「原子団」ボタンのドラッグで触れた結合を共有する(上の「視点の操作」の後の項を参照)。
 - 数値調整(`builder_backend/measure.py`): 選び方の検査と値の計算はPython側で行う(JavaScriptの`measure`操作で問い合わせる)。
-  動かす原子は、グループと、グループ側につながる原子(置換基など)。二面角は、2番目と3番目の結合の2番目の側をまとめて回す。
+  3番目・4番目の原子は、直前に選んだ原子と結合していなくてもよい。動かす原子は、グループと、グループ側につながる原子(置換基など)。二面角は、2番目と3番目の結合の2番目の側をまとめて回す。
   結合が環の中にあって分けられない場合は、グループとグループだけにつながる部分を動かす。スライダーは、離すまでを1つの
   「戻る」の段階にまとめる(`stroke`)。
 - 結合方向整理(`builder_backend/cleanup.py`): 結合長・1-3距離(結合角)・二重結合と芳香環の1-4距離と平面性・ねじれ形・
@@ -304,22 +304,28 @@ python3.12 -m unittest discover -s tests -p "test_*.py"
   座標の変換には`modelToScreen`・`getView`を使う。原子の追加・移動の位置は、基準の原子(何もない場所のクリックでは
   分子の重心)を通り、画面に平行な平面の上で決める。空の分子では原点に置く。
 - 視点の操作: Option(Alt)+ドラッグで回転、右ドラッグ・Shift+ドラッグで平行移動(`viewer.translate(dx, -dy)`)、ホイールで拡大・縮小。
-  結合・消しゴム(消しゴム)・電荷・数値調整(通常選択)・原子ラベルスワップ・構造選択(通常選択)では、ふつうの左ドラッグでも回転する
-  (構造選択で、選択中の原子から始めたドラッグは、その原子の平行移動)。ドラッグの種類は、動き始め(4 px)に決める。
-  Shift+クリックの追加選択は残るが、Shift+ドラッグは平行移動に使うため、長方形・投げ縄の追加選択はできない。
+  結合(原子も結合もない場所から始めたドラッグだけ)・消しゴム(消しゴム)・電荷・数値調整(通常)・原子ラベルスワップ・
+  構造選択(通常選択)では、ふつうの左ドラッグでも回転する(構造選択で、選択中の原子から始めたドラッグは、その原子の平行移動)。
+  ドラッグの種類は、動き始め(4 px)に決める。
+  追加選択は、クリックならShiftかCtrl/Command、長方形選択・投げ縄選択のドラッグならCtrl/Commandで行う
+  (Shift+ドラッグは、平行移動に使うため)。
+- 結合ボタンは、結合のクリックに加えて、原子から原子へのドラッグでも、結合次数を変える(結合削除では、結合のクリックだけ)。
 - 原子団の複数の結合の共有は、原子団ボタンのドラッグで、軌跡に触れた結合(水素との結合を除く)をすべて対象にする。
   ドラッグ中、触れた結合は青く太く描く。
-- 構造選択の「通常選択」はクリックだけで選び、ドラッグでの範囲選択は「長方形選択」「投げ縄」で行う。
+- 構造選択の「通常選択」はクリックだけで選び、ドラッグでの範囲選択は「長方形選択」「投げ縄選択」で行う。
   結合ボタンの「結合削除」は、結合のクリックだけで削除する(水素の自動調整は結合ボタンの設定に従う)。
 - 構造表示領域の下に「元素記号を表示する」を置く(ビルダーだけ。「①」では常に表示)。オフの場合は、元素記号を描かず、
   形式電荷の記号だけを描く。原子ラベルスワップでは、元素記号の代わりにラベル(番号)を常に描く。原子を1個選んだときの
   元素とラベルの表示(構造表示領域の下)は、この設定に関係なく表示する。
+  「①」の表示専用の表示にも、同じチェックボックスと、原子をクリックしたときの元素・ラベルの表示がある。設定は、ビルダーとは
+  別に覚える(`window.qchemPreviewUi`と`window.qchemBuilderUi`)。
 - ファイルアップロード欄とボタンの間に、選択中のボタンとモードの機能名と説明を1行で表示する(`config/builder.yaml`の
   `descriptions`。ボタンとモードの組ごとに、[機能名, 説明]を書く)。
 - 原子ラベルスワップは「交換」と「一括変更」を持つ。交換では、数値入力欄は原子を強調表示するだけ(選択は、原子のクリックで行い、
   原子をクリックすると入力欄をリセットする)。一括変更では、構造表示領域の右に、元素記号・現在のラベル・変更後のラベルの表を
   置く(現在のラベルの昇順)。入力値の検査は「原子ラベルを更新する」を押したときだけ行い、1以上原子数以下の重複しない整数
   なら`relabel`操作で一括して付け替える。不正な行は赤く示し、「更新に失敗しました」と表示する。
+  構造表示領域の原子をクリックすると、その行の「変更後のラベル」にカーソルを置く。
 - 結合方向整理の実行後は、構造表示領域の上端に「構造を自動調整しました」を2秒間表示する。
 - 「①」の結合・結合次数は、ビルダーで作った構造も含めて、常に原子間距離から推定する。
 - 電荷・スピン多重度の入力欄の値は、操作の前に分子へ記録し、戻る・進むと一緒に戻る。構造が変わって電子数と矛盾した
@@ -435,8 +441,6 @@ GPU割り当てを消費しないよう、「ハードウェアアクセラレ�
 - **PySCF版のノートブックへの対応**: ipywidgetsが8.x系に更新された場合に備えて、UMA版の「II-0」のセルと同様のセルを
   `ColabApp.ipynb`にも追加することを検討する。
 - **2つ目の計算目的を追加するとき**: 上記「新しい計算目的を追加するときの方針」の方式を導入する。
-- **構造ビルダーのUMA版への反映**: `develop`へマージする直前に、`uma_screen`へビルダーと、`.inp`の電荷・多重度の反映を追加する
-  (`.inp`の構造の読み込みは、共通部品のためUMA版でも使える)。
 - **UMA版のTS(遷移状態)探索**: `Sella`(外部パッケージ)またはASE組み込みのDimer法のどちらで実装するかは未定。
 - **座標を固定した構造最適化(スキャン)**: 必要になった時点で、UMA版・PySCF版のそれぞれについて検討する。
 - **UMAで最適化した構造への、PySCFによる一点計算**: UMA版の画面から、分子軌道・原子電荷を見られるようにする案。
@@ -509,8 +513,13 @@ GPU割り当てを消費しないよう、「ハードウェアアクセラレ�
   `main`で実行すると、常に動作確認済みの同じ組み合わせになり、開発中のブランチでは、`requirements*.txt`の指定どおりにインストールされる。
 - **lockファイルを作る場所**: Colab上で、ノートブックが自動生成する(PySCF版は「2-c」、UMA版は「3-b」のセル)。生成先はColabの
   `/content/qchem_colab_app/`なので、リリースのときに、ダウンロードして、手元の`main`に置く。
-- **`requirements*.txt`を変更したリリース**: 古いlockファイルには新しいパッケージが含まれず、lockを使うインストールで不足が出るため、
-  Colabで確認する前に、`main`の古いlockを`git rm`で削除して、pushしておく(Colabの実行で、新しいlockが生成される)。
+- **リリース前の最新版の反映**: lockファイルは、ノートブックを実行すると、どのブランチでも書き出される。そのため、`develop`か`feature/*`での
+  Colab実機確認の直後に、その確認で書き出された**最新のlockファイル**をダウンロードしておき、`main`へのマージ(コミットの前)で、
+  `main`のlockファイルを、それに置き換える(手順は「リリースの手順」の1と4)。マージの前に反映するのは、古いlockのままの`main`を
+  push・公開しないため、特に`requirements*.txt`を変更したリリースでは、古いlockに新しいパッケージが含まれず、インストールで不足が出るため。
+  ダウンロードしたあとに`requirements*.txt`や依存パッケージの版が変わる変更を加えたら、確認し直して、ダウンロードし直す。
+- **最新のlockファイルが手に入らなかったとき**(`requirements*.txt`を変更したリリースに限る): `main`の古いlockを`git rm`で削除して、
+  pushしておく。Colabの実行で、新しいlockが生成される(手順は「リリースの手順」の5)。
 - **注意(守ること)**:
   - `main`を`develop`にマージしない(lockファイルが`develop`に入ってしまう)。マージは、常に`develop`→`main`の向き。
   - `develop`・`feature/*`では、lockファイルを`git add -f`しない。
@@ -555,6 +564,13 @@ GPU割り当てを消費しないよう、「ハードウェアアクセラレ�
    - `git config core.hooksPath`が`.githooks`と表示されること。表示されなければ、`git config core.hooksPath .githooks`と
      `chmod +x .githooks/*`を実行する。
    - `git ls-files AGENTS.md`が、`develop`上で`AGENTS.md`と表示されること(追跡されていること)。
+   - **lockファイルの確認**(`main`だけがlockファイルを管理しているため、`main`へのマージの前に、必ず行う):
+     1. `develop`か`feature/名前`を`BRANCH`にしたColab実機確認(PySCF版・UMA版の両方)のあとに、Colab左のファイルパネルで、
+        `qchem_colab_app`フォルダ内の`requirements-lock.txt`(PySCF版の「2-c」が生成)と`requirements-uma-lock.txt`(UMA版の「3-b」が生成)を、
+        右クリックから「ダウンロード」して、`~/Downloads/`に置く(**この2つが、マージの前に反映する、最新のlockファイル**。
+        ダウンロード後に`requirements*.txt`を変更したら、Colabで確認し直して、ダウンロードし直す)。
+     2. `git diff --stat 前回のタグ develop -- requirements.txt requirements-uma.txt`で、前回のリリースから、依存パッケージの指定が
+        変わったかを確認する(変わっていれば、`main`のlockファイルは古く、そのままでは使えない。必ず、1の最新版に置き換える)。
 2. **バージョンの更新**(作業ブランチ上): `common_backend/version.py`・`README.md`冒頭を`X.Y.Z`に更新し、このファイル末尾の「仕様書」を見直し、
    テストを通して、コミットとpushをする(詳しくは「バージョン番号(`__version__`)の更新」)。
 3. **`develop`への統合**: `git checkout develop` → `git pull origin develop` → `git merge --no-ff --no-edit feature/名前` →
@@ -566,17 +582,22 @@ GPU割り当てを消費しないよう、「ハードウェアアクセラレ�
    3. `git diff --name-only --diff-filter=U`(`AGENTS.md`だけが表示されるか、何も表示されないこと)
    4. `git rm --cached --ignore-unmatch AGENTS.md`
    5. `git diff --name-only --diff-filter=U`(何も表示されないこと)と、`git status`(`AGENTS.md`が出ないこと)
-   6. `git commit -m "vX.Y.Z: developをmainに統合"` → `git push origin main`(フックが、`AGENTS.md`の混入を検査する)
-5. **`requirements*.txt`を変更したリリースだけ**: `git rm requirements-lock.txt requirements-uma-lock.txt` →
+   6. **最新のlockファイルの反映**(コミットの前): `cp ~/Downloads/requirements-lock.txt ~/Downloads/requirements-uma-lock.txt .` →
+      `git add -f requirements-lock.txt requirements-uma-lock.txt` →
+      `git status`(2つのlockファイルが`modified:`または`new file:`で出ること。`AGENTS.md`が出ないこと)
+   7. `git commit -m "vX.Y.Z: developをmainに統合"` → `git push origin main`(フックが、`AGENTS.md`の混入を検査する)。
+      このコミットが、`develop`の内容と、動作確認済みの最新のlockファイルを、同時に`main`に入れる。
+5. **最新のlockファイルが手に入らなかったときだけ**(`requirements*.txt`を変更したリリースに限る): `git rm requirements-lock.txt requirements-uma-lock.txt` →
    `git commit -m "古いlockファイルを削除(依存パッケージの変更のため)"` → `git push origin main`(`main`にlockファイルが、まだ無い場合は不要)。
-6. **Colabでの確認とlockファイルの生成**: 両ノートブックを、「1-b」セルの`BRANCH`を`main`にして、上から実行する。PySCF版の「2-c」セルが
-   `requirements-lock.txt`を、UMA版の「3-b」セルが`requirements-uma-lock.txt`を生成する。動作を確認できたら、Colab左のファイルパネルで、
-   `qchem_colab_app`フォルダ内の両ファイルを、右クリックから「ダウンロード」し、手元のリポジトリ直下(`main`が選ばれている状態)に置く。
-7. **lockファイルの記録**(`main`上): `git add -f requirements-lock.txt requirements-uma-lock.txt` →
-   `git status`(`new file:`または`modified:`の2つが出ること。`AGENTS.md`が出ないこと) →
-   `git commit -m "vX.Y.Z: 動作確認済みの依存バージョンを記録(lockファイル)"` → `git push origin main`。
-8. **タグ**: `git tag -a vX.Y.Z -m "変更内容"` → `git push origin vX.Y.Z`(タグは、lockファイルの記録のあとに付ける。タグの時点のlockが、
-   その版の依存バージョンになる)。続けて、GitHubで「Create a new release」を行う。
+6. **`main`でのColab確認**: 両ノートブックを、「1-b」セルの`BRANCH`を`main`にして、上から実行する。「インストールに使用するファイル」が
+   `requirements-lock.txt`(UMA版は`requirements-uma-lock.txt`)になっていることと、動作に問題がないことを確認する。
+   このとき、「2-c」「3-b」のセルが、lockファイルを書き出し直す(上の4の6で反映した内容と同じになるのが、通常)。
+7. **lockファイルの記録し直し**(書き出し直した内容が、反映済みの内容と違うときだけ): Colab左のファイルパネルで、両ファイルを
+   ダウンロードして、手元のリポジトリ直下(`main`が選ばれている状態)に置く → `git add -f requirements-lock.txt requirements-uma-lock.txt` →
+   `git status`(`modified:`の2つが出ること。`AGENTS.md`が出ないこと) →
+   `git commit -m "vX.Y.Z: 動作確認済みの依存バージョンを記録(lockファイル)"` → `git push origin main`。違いがなければ、不要。
+8. **タグ**: `git tag -a vX.Y.Z -m "変更内容"` → `git push origin vX.Y.Z`(タグは、lockファイルの記録(4の6、または7)のあとに付ける。
+   タグの時点のlockが、その版の依存バージョンになる)。続けて、GitHubで「Create a new release」を行う。
 9. **後片付け**: `git branch -d feature/名前` → `git push origin --delete feature/名前` → `git checkout develop`
    (開発に戻る。lockファイルが作業フォルダから消え、`AGENTS.md`が現れるのは正常)。
 
@@ -872,7 +893,7 @@ GPU割り当てを消費しないよう、「ハードウェアアクセラレ�
     - 目的: インプットファイルを読む。`$DATA` は C1、`COORD` は UNIQUE・CART、`UNITS` は ANGS・BOHR に対応する
     - 技術選定・例外: 対応していない内容は ValueError。原子を黙って読み飛ばさないように、原子の行の形の行はすべて原子として読む
     - 呼出先: `_group_body`、`_looks_like_atom`、`_parse_atom`
-    - 呼出元: `common_backend.io_reader._read_gamess`、`gui.builder_screen.BuilderPanel._on_file_received`、`gui.pyscf_screen.build_app`
+    - 呼出元: `common_backend.io_reader._read_gamess`、`gui.builder_screen.BuilderPanel._on_file_received`、`gui.builder_screen.ConditionSync.on_input_file`
     - 関連テスト: `tests/test_gamess_input.py`
 
   - `format_gamess_input(symbols, coords, charge=0, multiplicity=1, title="", run_type="OPTIMIZE", groups=()) -> str`
@@ -1587,7 +1608,7 @@ GPU割り当てを消費しないよう、「ハードウェアアクセラレ�
     - 引数: 分子、グループ、2〜4番目の原子
     - 戻り値: グループの基準の原子
     - 目的: 選び方を検査する
-    - 技術選定・例外: グループは2番目の原子と1本の結合(別の分子なら最も近い原子)、3番目以降は直前と結合。違反は ValueError
+    - 技術選定・例外: グループは2番目の原子と1本の結合(別の分子なら最も近い原子)、3番目・4番目は結合していなくてもよい。違反は ValueError
     - 呼出先: `builder_backend.editing._index`、`_adjacency`、`_reach`
     - 呼出元: `measure`、`set_value`
     - 関連テスト: `tests/test_builder_geometry.py`
@@ -1813,14 +1834,42 @@ GPU割り当てを消費しないよう、「ハードウェアアクセラレ�
     - 戻り値: py3Dmolのview
     - 目的: 「①」の構造表示を、ビルダーと同じ見た目で作る(結合は距離から推定する。原子ごとの電荷は表示しない)
     - 呼出先: `common_backend.config_loader.load_yaml`、`builder_backend.molecule.from_atoms`、`gui.builder_view.render_structure_view`、`gui.builder_view.build_state`
-    - 呼出元: `gui.pyscf_screen.build_app`（コールバックとして登録）
+    - 呼出元: `gui.pyscf_screen.build_app`（コールバックとして登録）、`gui.uma_screen.build_app`（コールバックとして登録）
     - 関連テスト: `tests/test_builder_screen.py`
+  - `ConditionSync(charge_input, mult_input, default_charge, default_multiplicity)`
+    - 引数: 電荷の入力欄、多重度の入力欄、それぞれの既定値
+    - 戻り値: `.inp`・構造ビルダーが指定した値を入力欄に反映するオブジェクト
+    - 目的: 「①」の電荷・多重度の反映を、PySCF版・UMA版で共通にする
+    - 呼出先: なし
+    - 呼出元: `gui.pyscf_screen.build_app`、`gui.uma_screen.build_app`
+    - 関連テスト: `tests/test_builder_screen.py`
+    - `_set(charge, multiplicity)`
+      - 引数: 電荷、多重度
+      - 戻り値: なし
+      - 目的: 入力欄に値を入れる。内部補助メソッド
+      - 呼出先: なし
+      - 呼出元: `ConditionSync.apply_built`、`ConditionSync.on_input_file`
+      - 関連テスト: なし
+    - `on_input_file(content, filename)`
+      - 引数: ファイルの中身、ファイル名
+      - 戻り値: なし
+      - 目的: 利用者がファイルを選んだときに呼ぶ。`.inp`は電荷・多重度を反映し、ほかのファイルは、直前の指定値が変わっていなければ既定値に戻す
+      - 呼出先: `common_backend.gamess_input.parse_gamess_input`、`ConditionSync._set`
+      - 呼出元: `gui.pyscf_screen.build_app`（コールバックとして登録）、`gui.uma_screen.build_app`（コールバックとして登録）
+      - 関連テスト: `tests/test_builder_screen.py`
+    - `apply_built(charge, multiplicity)`
+      - 引数: 電荷、多重度
+      - 戻り値: なし
+      - 目的: 構造ビルダーからの設定を反映する
+      - 呼出先: `ConditionSync._set`
+      - 呼出元: `gui.pyscf_screen.build_app`、`gui.uma_screen.build_app`
+      - 関連テスト: `tests/test_builder_screen.py`
   - `BuilderPanel(on_apply)`
     - 引数: 「初期構造として設定する」の処理 `on_apply(中身, ファイル名, 電荷, 多重度)`
     - 戻り値: `widget` を公開する画面部品
     - 目的: 開閉ボタンと、開いたときの中身を組み立てる
     - 呼出先: `common_backend.config_loader.load_yaml`、`builder_backend.session.BuilderSession`、`gui.colab_widgets.register_callback`、`BuilderPanel._on_request`（コールバックとして登録）、`gui.parts.StructureFileInput`、`BuilderPanel._on_file_received`（コールバックとして登録）、`gui.parts.ChargeInput`、`gui.parts.MultiplicityInput`、`BuilderPanel._on_open_clicked`（コールバックとして登録）、`BuilderPanel._on_apply_clicked`（コールバックとして登録）、`BuilderPanel._on_download_clicked`（コールバックとして登録）
-    - 呼出元: `gui.pyscf_screen.build_app`
+    - 呼出元: `gui.pyscf_screen.build_app`、`gui.uma_screen.build_app`
     - 関連テスト: `tests/test_builder_screen.py`
     - `_on_open_clicked(_)`
       - 引数: ボタン
@@ -2143,7 +2192,7 @@ GPU割り当てを消費しないよう、「ハードウェアアクセラレ�
     - 技術選定: 数値ウィジェット（IntText）では正の値に `+` を付けて表示できないため、Text と関数（`gui.inputs.format_charge`, `parse_charge`）を組み合わせる
     - 呼出先: `gui.inputs.format_charge`、`ChargeInput._on_text_changed`（コールバックとして登録）、`ChargeInput._step`
     - 呼出元: `gui.builder_screen.BuilderPanel.__init__`、`gui.pyscf_screen.build_app`、`gui.uma_screen.build_app`
-    - 関連テスト: `tests/test_gui_parts.py`
+    - 関連テスト: `tests/test_builder_screen.py`、`tests/test_gui_parts.py`
     - `value`（プロパティ）
       - 戻り値: 現在の電荷（整数）
       - 目的: 入力欄で読み取れた最後の値を返す。読み取れない入力があっても、直前の有効な値のままになる
@@ -2155,7 +2204,7 @@ GPU割り当てを消費しないよう、「ハードウェアアクセラレ�
       - 戻り値: なし
       - 目的: 電荷をプログラムから指定する
       - 呼出先: `gui.inputs.format_charge`
-      - 呼出元: `gui.pyscf_screen.build_app`
+      - 呼出元: なし
       - 関連テスト: なし
     - `_on_text_changed(change: dict) -> None`
       - 引数: ipywidgets の値変更通知
@@ -2178,7 +2227,7 @@ GPU割り当てを消費しないよう、「ハードウェアアクセラレ�
     - 目的: 電荷の入力欄と同じ幅・説明欄の幅にそろえ、PySCF 版・UMA 版で同じ見た目にする。値の範囲や電子数との整合は、この部品ではなく計算前の検証（`gui.inputs.load_uploaded_structure`）で確認する
     - 呼出先: なし
     - 呼出元: `gui.builder_screen.BuilderPanel.__init__`、`gui.pyscf_screen.build_app`、`gui.uma_screen.build_app`
-    - 関連テスト: `tests/test_gui_parts.py`
+    - 関連テスト: `tests/test_builder_screen.py`、`tests/test_gui_parts.py`
     - `value`（プロパティ）
       - 戻り値: 現在のスピン多重度（整数）
       - 目的: 入力欄（`IntText`）の値を整数で返す
@@ -2199,7 +2248,7 @@ GPU割り当てを消費しないよう、「ハードウェアアクセラレ�
       - 戻り値: なし
       - 目的: プログラムから入力ファイルを指定する(`on_received` は呼ばない)
       - 呼出先: `StructureFileInput._update_preview`
-      - 呼出元: `gui.pyscf_screen.build_app`
+      - 呼出元: `gui.pyscf_screen.build_app`、`gui.uma_screen.build_app`
       - 関連テスト: なし
     - `_notify_received()`
       - 引数: なし
@@ -2463,7 +2512,7 @@ GPU割り当てを消費しないよう、「ハードウェアアクセラレ�
     - 戻り値: 完成した PySCF GUI
     - 目的: YAML 設定から画面を構成し(「①」の直前に構造ビルダーを置く。`.inp` と構造ビルダーの電荷・多重度は入力欄に反映する)、実行ボタンで `pyscf_backend.pipeline.run_calculation` を呼び、結果を可視化・ダウンロードへ接続する。実行ボタンは、計算中は無効化して二重実行を防ぐ。計算の開始時に、前回の結果の表示（グラフ・振動アニメーション・分子軌道・原子電荷・ダウンロード）をすべて消す
     - 技術選定: GUI は薄いエントリーポイントに留め、再利用可能な画面部品・計算部品を分離する
-    - 呼出先: `common_backend.config_loader.load_yaml`、`common_backend.version.__version__`（定数）、`gui.parts.ChargeInput.set_value`、`common_backend.gamess_input.parse_gamess_input`、`gui.parts.ChargeInput.value`（属性として参照）、`gui.parts.MultiplicityInput.value`（属性として参照）、`gui.parts.StructureFileInput`、`gui.builder_screen.render_structure_preview`（コールバックとして登録）、`gui.parts.StructureFileInput.set_file`、`gui.builder_screen.BuilderPanel`、`gui.parts.dropdown_from_list`、`gui.parts.ChargeInput`、`gui.parts.MultiplicityInput`、`gui.parts.EnergyStructureViewer`、`gui.parts.VibrationViewer`、`gui.parts.DownloadPanel`、`gui.parts.EnergyStructureViewer.reset`、`gui.parts.VibrationViewer.reset`、`gui.parts.DownloadPanel.reset`、`pyscf_backend.analysis_pyscf.orbital_choices`、`pyscf_backend.visualizer_pyscf.render_orbital`、`gui.plot_common.render_charges`、`pyscf_backend.analysis_pyscf.compute_mulliken_charges`、`gui.plot_common.atomic_charges_table_html`、`gui.parts.StructureFileInput.read`、`gui.inputs.load_uploaded_structure`、`pyscf_backend.pipeline.CalculationSettings`、`pyscf_backend.pipeline.run_calculation`、`gui.parts.EnergyStructureViewer.show`、`gui.parts.VibrationViewer.setup`、`gui.parts.DownloadPanel.show`、`gui.outputs.xyz_download_items`、`gui.outputs.default_download_stem`、`common_backend.io_reader.StructureError`（例外の捕捉）、`pyscf_backend.engine.SCFConvergenceError`（例外の捕捉）
+    - 呼出先: `common_backend.config_loader.load_yaml`、`common_backend.version.__version__`（定数）、`gui.parts.ChargeInput`、`gui.parts.MultiplicityInput`、`gui.builder_screen.ConditionSync`、`gui.parts.StructureFileInput`、`gui.builder_screen.ConditionSync.on_input_file`（コールバックとして登録）、`gui.builder_screen.render_structure_preview`（コールバックとして登録）、`gui.parts.StructureFileInput.set_file`、`gui.builder_screen.ConditionSync.apply_built`、`gui.builder_screen.BuilderPanel`、`gui.parts.dropdown_from_list`、`gui.parts.EnergyStructureViewer`、`gui.parts.VibrationViewer`、`gui.parts.DownloadPanel`、`gui.parts.EnergyStructureViewer.reset`、`gui.parts.VibrationViewer.reset`、`gui.parts.DownloadPanel.reset`、`pyscf_backend.analysis_pyscf.orbital_choices`、`pyscf_backend.visualizer_pyscf.render_orbital`、`gui.plot_common.render_charges`、`pyscf_backend.analysis_pyscf.compute_mulliken_charges`、`gui.plot_common.atomic_charges_table_html`、`gui.parts.ChargeInput.value`（属性として参照）、`gui.parts.MultiplicityInput.value`（属性として参照）、`gui.parts.StructureFileInput.read`、`gui.inputs.load_uploaded_structure`、`pyscf_backend.pipeline.CalculationSettings`、`pyscf_backend.pipeline.run_calculation`、`gui.parts.EnergyStructureViewer.show`、`gui.parts.VibrationViewer.setup`、`gui.parts.DownloadPanel.show`、`gui.outputs.xyz_download_items`、`gui.outputs.default_download_stem`、`common_backend.io_reader.StructureError`（例外の捕捉）、`pyscf_backend.engine.SCFConvergenceError`（例外の捕捉）
     - 呼出元: `ColabApp.ipynb`
     - 関連テスト: なし
 
@@ -2476,7 +2525,7 @@ GPU割り当てを消費しないよう、「ハードウェアアクセラレ�
     - 戻り値: 完成した UMA GUI
     - 目的: 実行ボタンで `uma_backend.uma_pipeline.run_calculation` を呼び、結果を可視化・ダウンロードへ接続する。実行ボタンは、計算中は無効化して二重実行を防ぐ。計算の開始時に、前回の結果の表示（グラフ・振動アニメーション・ダウンロード）をすべて消す
     - 技術選定: トークンは GUI で保持せず環境変数だけから読むため、ノートブック保存時の漏えいを避ける
-    - 呼出先: `common_backend.config_loader.load_yaml`、`common_backend.version.__version__`（定数）、`gui.parts.StructureFileInput`、`gui.parts.dropdown_from_list`、`gui.parts.ChargeInput`、`gui.parts.MultiplicityInput`、`gui.parts.EnergyStructureViewer`、`gui.parts.VibrationViewer`、`gui.parts.DownloadPanel`、`gui.parts.EnergyStructureViewer.reset`、`gui.parts.VibrationViewer.reset`、`gui.parts.DownloadPanel.reset`、`gui.parts.ChargeInput.value`（属性として参照）、`gui.parts.MultiplicityInput.value`（属性として参照）、`gui.parts.StructureFileInput.read`、`gui.inputs.load_uploaded_structure`、`uma_backend.uma_pipeline.CalculationSettings`、`uma_backend.uma_pipeline.run_calculation`、`gui.parts.EnergyStructureViewer.show`、`gui.parts.VibrationViewer.setup`、`gui.parts.DownloadPanel.show`、`gui.outputs.xyz_download_items`、`gui.outputs.default_download_stem`、`common_backend.io_reader.StructureError`（例外の捕捉）、`uma_backend.uma_hf.UmaSetupError`（例外の捕捉）
+    - 呼出先: `common_backend.config_loader.load_yaml`、`common_backend.version.__version__`（定数）、`gui.parts.ChargeInput`、`gui.parts.MultiplicityInput`、`gui.builder_screen.ConditionSync`、`gui.parts.StructureFileInput`、`gui.builder_screen.ConditionSync.on_input_file`（コールバックとして登録）、`gui.builder_screen.render_structure_preview`（コールバックとして登録）、`gui.parts.StructureFileInput.set_file`、`gui.builder_screen.ConditionSync.apply_built`、`gui.builder_screen.BuilderPanel`、`gui.parts.dropdown_from_list`、`gui.parts.EnergyStructureViewer`、`gui.parts.VibrationViewer`、`gui.parts.DownloadPanel`、`gui.parts.EnergyStructureViewer.reset`、`gui.parts.VibrationViewer.reset`、`gui.parts.DownloadPanel.reset`、`gui.parts.ChargeInput.value`（属性として参照）、`gui.parts.MultiplicityInput.value`（属性として参照）、`gui.parts.StructureFileInput.read`、`gui.inputs.load_uploaded_structure`、`uma_backend.uma_pipeline.CalculationSettings`、`uma_backend.uma_pipeline.run_calculation`、`gui.parts.EnergyStructureViewer.show`、`gui.parts.VibrationViewer.setup`、`gui.parts.DownloadPanel.show`、`gui.outputs.xyz_download_items`、`gui.outputs.default_download_stem`、`common_backend.io_reader.StructureError`（例外の捕捉）、`uma_backend.uma_hf.UmaSetupError`（例外の捕捉）
     - 呼出元: `ColabApp_UMA.ipynb`
     - 関連テスト: なし
 

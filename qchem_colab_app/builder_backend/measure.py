@@ -6,7 +6,7 @@ builder_backend.measure
 選び方: 最初に選ぶのは原子のグループ(1個以上)、2番目からは原子を1個ずつ(others)。
 - グループの基準の原子は、2番目の原子と直接結合している原子。グループが2個以上の原子の場合、その結合は
   ちょうど1本でなければならない。結合がない別の分子のグループは、2番目の原子に最も近い原子を基準にする。
-- 3番目・4番目の原子は、直前に選んだ原子と結合していなければならない。
+- 3番目・4番目の原子は、結合していなくてもよい(結合角・二面角を、結合していない原子との間でも調整できる)。
 調整では、グループの側を動かす(結合長は平行移動、結合角・二面角は回転)。
 """
 
@@ -59,9 +59,6 @@ def resolve(mol, group, others):
         reference = min(group, key=lambda g: math.dist(mol.coords[g], mol.coords[second]))
     else:
         raise ValueError("2番目の原子は、グループと1本の結合でつながる原子を選んでください。")
-    for before, after in zip(others, others[1:]):
-        if after not in adjacency[before]:
-            raise ValueError("3番目・4番目の原子は、直前に選んだ原子と結合している原子を選んでください。")
     return reference
 
 
@@ -83,7 +80,10 @@ def _value(coords, reference, others):
     if len(others) == 1:
         return float(np.linalg.norm(points[0] - points[1]))
     if len(others) == 2:
-        return _angle(points[0] - points[1], points[2] - points[1])
+        arms = (points[0] - points[1], points[2] - points[1])
+        if min(np.linalg.norm(arm) for arm in arms) < 1e-6:
+            raise ValueError("原子の位置が重なっているため、結合角が定まりません。")
+        return _angle(*arms)
     return _dihedral(*points)
 
 

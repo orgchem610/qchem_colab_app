@@ -30,6 +30,8 @@ importしない。tests/test_package_layering.py で検査している。)
 【PySCF版と共通の部品】
     画面部品(gui/): 構造ファイルの入力(ドラッグ&ドロップ)・エネルギーグラフ(点のクリック)・
               振動アニメーション・ダウンロード・電荷とスピン多重度の入力欄(gui/parts.py)
+    構造ビルダー(gui/builder_screen.py): 「① 構造ファイルと計算条件」の直前に置く。「初期構造として設定する」と、
+              .inpの電荷・スピン多重度の反映(ConditionSync)も、PySCF版と同じ。
     補助関数(gui/): アップロードされたファイルの取り出し・読み込みと検証・ダウンロードのファイル名・
               電荷の表示と読み取り(gui/inputs.py・gui/outputs.py)、構造・振動の3D表示(gui/plot_common.py)
     バックエンドの共通部品(common_backend/): 構造ファイルの読み込み・検証(io_reader.py)、
@@ -48,7 +50,7 @@ import ipywidgets as widgets
 from IPython.display import clear_output
 
 from qchem_colab_app.common_backend import config_loader, io_reader, version
-from qchem_colab_app.gui import parts, inputs, outputs
+from qchem_colab_app.gui import builder_screen, parts, inputs, outputs
 from qchem_colab_app.uma_backend import uma_hf, uma_pipeline
 
 
@@ -67,17 +69,28 @@ def build_app():
         "<p>機械学習ポテンシャルUMAによる高速な構造最適化を行います。</p>"
     )
 
-    # 構造ファイルの入力・エネルギーグラフ・振動アニメーション・ダウンロードは、
-    # pyscf_screen.py(PySCF版)と共通の部品(gui/parts.py)を使う。
-    file_input = parts.StructureFileInput(callback_prefix="qchem_uma_drop")
+    # 電荷の入力欄は、PySCF版(pyscf_screen.py)と共通の部品(「+1」の形で表示・−1/+1ボタンつき)
+    charge_input = parts.ChargeInput(value=int(gui_defaults["charge"]))
+    mult_input = parts.MultiplicityInput(value=gui_defaults["multiplicity"])
+
+    # 構造ファイルの入力・エネルギーグラフ・振動アニメーション・ダウンロード・構造ビルダーは、
+    # pyscf_screen.py(PySCF版)と共通の部品(gui/parts.py・gui/builder_screen.py)を使う。
+    # .inpと構造ビルダーが指定した電荷・スピン多重度は、入力欄に反映する。
+    sync = builder_screen.ConditionSync(charge_input, mult_input, gui_defaults["charge"],
+                                        gui_defaults["multiplicity"])
+    file_input = parts.StructureFileInput(callback_prefix="qchem_uma_drop", on_received=sync.on_input_file,
+                                          structure_renderer=builder_screen.render_structure_preview)
+
+    def _apply_built_structure(content, filename, charge, multiplicity):
+        file_input.set_file(content, filename)
+        sync.apply_built(charge, multiplicity)
+
+    builder = builder_screen.BuilderPanel(on_apply=_apply_built_structure)
 
     model_dd = parts.dropdown_from_list(models, "UMAモデル")
     if gui_defaults.get("model") in [m["key"] for m in models]:
         model_dd.value = gui_defaults["model"]
 
-    # 電荷の入力欄は、PySCF版(pyscf_screen.py)と共通の部品(「+1」の形で表示・−1/+1ボタンつき)
-    charge_input = parts.ChargeInput(value=int(gui_defaults["charge"]))
-    mult_input = parts.MultiplicityInput(value=gui_defaults["multiplicity"])
     freq_checkbox = widgets.Checkbox(
         value=gui_defaults["do_frequency"],
         description="振動数計算も実行する",
@@ -85,6 +98,7 @@ def build_app():
 
     input_box = widgets.VBox([
         title,
+        builder.widget,
         widgets.HTML("<h4>① 構造ファイルと計算条件</h4>"),
         *file_input.widgets,
         model_dd,

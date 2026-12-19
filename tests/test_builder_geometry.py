@@ -182,11 +182,26 @@ class TestMeasure(unittest.TestCase):
         self.assertEqual(measure.resolve(mol, group, [c[1]]), c[0])              # 結合が1本
         with self.assertRaises(ValueError):                                       # 結合のないグループ
             measure.resolve(mol, group, [c[2]])
-        with self.assertRaises(ValueError):                                       # 直前の原子と結合していない
-            measure.resolve(mol, [c[0]], [c[1], c[3]])
+        self.assertEqual(measure.resolve(mol, [c[0]], [c[1], c[3]]), c[0])       # 3番目は、結合していなくてよい
+        self.assertEqual(measure.resolve(mol, [c[0]], [c[1], c[2], c[3]]), c[0])
         self.assertEqual(measure.resolve(mol, [c[0]], [c[2]]), c[0])              # 原子1個なら、結合がなくてもよい
         with self.assertRaises(ValueError):
             measure.resolve(mol, [c[0]], [c[0]])
+
+    def test_the_third_and_fourth_atoms_need_not_be_bonded(self):
+        mol = self._butane()
+        c = [i for i, e in enumerate(mol.symbols) if e == "C"]
+        hydrogen = [j for j in _neighbors(mol, c[3]) if mol.symbols[j] == "H"][0]
+        for others, targets in (([c[1], c[3]], (70.0, 150.0)), ([c[1], c[2], hydrogen], (30.0, -100.0))):
+            for target in targets:
+                new = measure.set_value(mol, [c[0]], others, target)
+                self.assertAlmostEqual(measure.measure(new, [c[0]], others)[1], target, places=6)
+
+    def test_overlapping_atoms_are_refused_for_an_angle(self):
+        s = session.BuilderSession()
+        s.load(["O", "O", "O"], [[0, 0, 0], [0, 0, 0], [2, 0, 0]])
+        with self.assertRaises(ValueError):
+            measure.measure(s.molecule, [0], [1, 2])
 
     def test_separate_molecules_use_the_nearest_atom_and_move_the_whole_molecule(self):
         s = session.BuilderSession()

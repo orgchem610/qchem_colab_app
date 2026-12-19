@@ -41,7 +41,7 @@ import traceback
 import ipywidgets as widgets
 from IPython.display import display, clear_output
 
-from qchem_colab_app.common_backend import config_loader, gamess_input, io_reader, version
+from qchem_colab_app.common_backend import config_loader, io_reader, version
 from qchem_colab_app.gui import builder_screen, parts, inputs, outputs, plot_common
 from qchem_colab_app.pyscf_backend import engine, pipeline, visualizer_pyscf, analysis_pyscf
 
@@ -68,35 +68,20 @@ def build_app():
 
     # 構造ファイルの入力・エネルギーグラフ・振動アニメーション・ダウンロードは、
     # uma_screen.py(UMA版)と共通の部品(gui/parts.py)を使う。
-    # .inp(GAMESSのインプットファイル)と構造ビルダーは、構造と一緒に電荷・スピン多重度を指定する
-    # (.inpの指定を無視すると、+2のカチオン等が中性のまま計算されても、電子数の検証で気づけない)。
-    # その値を変えないまま別のファイルを選んだ場合は、前の構造の値が残らないように、既定値に戻す。
-    specified = {"values": None}
+    # 電荷の入力欄は、UMA版(uma_screen.py)と共通の部品(「+1」の形で表示・−1/+1ボタンつき)
+    charge_input = parts.ChargeInput(value=defaults["gui_defaults"]["charge"])
+    mult_input = parts.MultiplicityInput(value=defaults["gui_defaults"]["multiplicity"])
 
-    def _set_conditions(charge, multiplicity):
-        charge_input.set_value(charge)
-        mult_input.widget.value = multiplicity
-
-    def _on_input_file(content, filename):
-        previous, specified["values"] = specified["values"], None
-        if filename.lower().endswith(".inp"):
-            try:
-                data = gamess_input.parse_gamess_input(content.decode("utf-8", errors="replace"))
-            except ValueError:
-                return   # 読み込めない理由は、構造の表示欄に出る
-            specified["values"] = (data["charge"], data["multiplicity"])
-            _set_conditions(*specified["values"])
-        elif previous == (charge_input.value, mult_input.value):
-            _set_conditions(defaults["gui_defaults"]["charge"], defaults["gui_defaults"]["multiplicity"])
-
-    file_input = parts.StructureFileInput(callback_prefix="qchem_drop", on_received=_on_input_file,
+    # .inpと構造ビルダーが指定した電荷・スピン多重度を、入力欄に反映する
+    sync = builder_screen.ConditionSync(charge_input, mult_input, defaults["gui_defaults"]["charge"],
+                                        defaults["gui_defaults"]["multiplicity"])
+    file_input = parts.StructureFileInput(callback_prefix="qchem_drop", on_received=sync.on_input_file,
                                           structure_renderer=builder_screen.render_structure_preview)
 
     # 構造ビルダーの「初期構造として設定する」で、①の入力を置き換える
     def _apply_built_structure(content, filename, charge, multiplicity):
         file_input.set_file(content, filename)
-        specified["values"] = (charge, multiplicity)
-        _set_conditions(charge, multiplicity)
+        sync.apply_built(charge, multiplicity)
 
     builder = builder_screen.BuilderPanel(on_apply=_apply_built_structure)
 
@@ -104,9 +89,6 @@ def build_app():
     method_dd = parts.dropdown_from_list(functionals, "計算手法")
     basis_dd = parts.dropdown_from_list(basis_items, "基底関数")
 
-    # 電荷の入力欄は、UMA版(uma_screen.py)と共通の部品(「+1」の形で表示・−1/+1ボタンつき)
-    charge_input = parts.ChargeInput(value=defaults["gui_defaults"]["charge"])
-    mult_input = parts.MultiplicityInput(value=defaults["gui_defaults"]["multiplicity"])
     freq_checkbox = widgets.Checkbox(
         value=defaults["gui_defaults"]["do_frequency"],
         description="振動数計算も実行する",

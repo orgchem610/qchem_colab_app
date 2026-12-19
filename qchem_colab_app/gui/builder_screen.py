@@ -36,6 +36,43 @@ def render_structure_preview(structure):
     return builder_view.render_structure_view(builder_view.build_state(mol))
 
 
+class ConditionSync:
+    """.inp と構造ビルダーが指定した電荷・スピン多重度を、「①」の入力欄に反映する。
+
+    .inp(GAMESSのインプットファイル)と構造ビルダーは、構造と一緒に電荷・スピン多重度を指定する
+    (.inpの指定を無視すると、+2のカチオン等が中性のまま計算されても、電子数の検証で気づけない)。
+    その値を変えないまま別のファイルを選んだ場合は、前の構造の値が残らないように、既定値に戻す。
+    """
+
+    def __init__(self, charge_input, mult_input, default_charge, default_multiplicity):
+        self._charge_input = charge_input
+        self._mult_input = mult_input
+        self._defaults = (int(default_charge), int(default_multiplicity))
+        self._specified = None   # 直前に、ファイルかビルダーが指定した (電荷, 多重度)
+
+    def _set(self, charge, multiplicity):
+        self._charge_input.set_value(charge)
+        self._mult_input.widget.value = multiplicity
+
+    def on_input_file(self, content, filename):
+        """利用者がファイルを選んだときに呼ぶ(parts.StructureFileInput の on_received に渡す)。"""
+        previous, self._specified = self._specified, None
+        if filename.lower().endswith(".inp"):
+            try:
+                data = gamess_input.parse_gamess_input(content.decode("utf-8", errors="replace"))
+            except ValueError:
+                return   # 読み込めない理由は、構造の表示欄に出る
+            self._specified = (data["charge"], data["multiplicity"])
+            self._set(*self._specified)
+        elif previous == (self._charge_input.value, self._mult_input.value):
+            self._set(*self._defaults)
+
+    def apply_built(self, charge, multiplicity):
+        """構造ビルダーから、電荷・スピン多重度を設定する。"""
+        self._specified = (charge, multiplicity)
+        self._set(charge, multiplicity)
+
+
 class BuilderPanel:
     """構造ビルダーの画面部品。widget を画面に置いて使う。"""
 
@@ -55,9 +92,9 @@ class BuilderPanel:
         self.apply_button = widgets.Button(
             description="初期構造として設定する", button_style="primary",
             layout=widgets.Layout(width="220px"))
+        # 空欄のままなら、プレースホルダーと同じ名前を使う(入力欄には、既定の文字列を入れない)
         self.name_input = widgets.Text(
-            value=self._config["default_download_name"],
-            placeholder=self._config["default_download_name"], description="ファイル名",
+            value="", placeholder=self._config["default_download_name"], description="ファイル名",
             style={"description_width": "70px"}, layout=widgets.Layout(width="260px"))
         self.extension_dropdown = widgets.Dropdown(
             options=[(".xyz", ".xyz"), (".inp", ".inp")], layout=widgets.Layout(width="90px"))

@@ -124,6 +124,9 @@ class TestBuilderPanel(unittest.TestCase):
         self.assertTrue(content.startswith(b"3\n"))
         self.assertEqual((filename, charge, multiplicity), ("input.xyz", 2, 1))
 
+    def test_the_file_name_field_has_only_a_placeholder(self):
+        self.assertEqual((self.panel.name_input.value, self.panel.name_input.placeholder), ("", "input"))
+
     def test_download_in_both_formats(self):
         self._drop("water.xyz", XYZ)
         for extension in (".xyz", ".inp"):
@@ -139,6 +142,45 @@ class TestBuilderPanel(unittest.TestCase):
         self.panel.download_button.click()
         self.assertEqual(self.env.downloaded, [])
         self.assertIn("b42318", self.panel.message.value)
+
+
+class TestConditionSync(unittest.TestCase):
+    """.inp と構造ビルダーが指定した電荷・スピン多重度の、「①」の入力欄への反映(PySCF版・UMA版で共通)。"""
+
+    def setUp(self):
+        self._ctx = fake_gui_env(colab=True)
+        env = self._ctx.__enter__()
+        self.addCleanup(self._ctx.__exit__, None, None, None)
+        parts = env.import_module("qchem_colab_app.gui.parts")
+        screen = env.import_module("qchem_colab_app.gui.builder_screen")
+        self.charge, self.mult = parts.ChargeInput(), parts.MultiplicityInput()
+        self.sync = screen.ConditionSync(self.charge, self.mult, 0, 1)
+
+    def _values(self):
+        return self.charge.value, self.mult.value
+
+    def test_an_inp_file_sets_the_conditions(self):
+        self.sync.on_input_file(CATION_INP, "cation.inp")
+        self.assertEqual(self._values(), (1, 2))
+
+    def test_a_broken_inp_file_changes_nothing(self):
+        self.sync.on_input_file(b" $DATA\nt\nCnv 2\n $END\n", "broken.inp")
+        self.assertEqual(self._values(), (0, 1))
+
+    def test_another_file_restores_the_defaults_only_if_the_values_are_untouched(self):
+        self.sync.on_input_file(CATION_INP, "cation.inp")
+        self.sync.on_input_file(XYZ, "water.xyz")
+        self.assertEqual(self._values(), (0, 1))
+        self.sync.on_input_file(CATION_INP, "cation.inp")
+        self.charge.set_value(3)                      # 利用者が書き換えた値は、残す
+        self.sync.on_input_file(XYZ, "water.xyz")
+        self.assertEqual(self._values(), (3, 2))
+
+    def test_values_from_the_builder_are_handled_the_same_way(self):
+        self.sync.apply_built(-1, 3)
+        self.assertEqual(self._values(), (-1, 3))
+        self.sync.on_input_file(XYZ, "water.xyz")
+        self.assertEqual(self._values(), (0, 1))
 
 
 class TestStructurePreview(unittest.TestCase):
