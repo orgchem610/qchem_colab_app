@@ -7,7 +7,7 @@ qchem_colab_app.gui.builder_screen
 構造の編集は builder_backend が行い、この画面は、ファイルの受取り、編集表示(gui/builder_view.py)の描画、
 電荷・スピン多重度の入力、「①への設定」とダウンロードを受け持つ。計算エンジンは呼び出さない。
 「①への設定」の処理は、呼び出し側が on_apply(中身, ファイル名, 電荷, 多重度) として渡す。
-「①」の構造表示を、ビルダーと同じ見た目にする関数(render_structure_preview)も持つ。
+「①」「③」の構造表示を、ビルダーと同じ見た目にする部品(StructurePreview)も持つ。
 """
 
 import html
@@ -26,14 +26,36 @@ _OPEN_LABEL = "構造ビルダーを開く"
 _CLOSE_LABEL = "構造ビルダーを閉じる"
 
 
-def render_structure_preview(structure):
-    """「① 構造ファイルと計算条件」の構造表示を、ビルダーと同じ見た目で作る。
+class StructurePreview:
+    """「① 構造ファイルと計算条件」「③ 可視化」の構造表示を、ビルダーと同じ見た目で作る部品。
 
     結合・結合次数は、原子間距離から推定する(ビルダーで作った構造も同じ)。原子ごとの電荷は表示しない。
+    原子をクリックして選ぶと(Shift/Ctrl/Command+クリックで複数選択。Colabのみ)、1個なら元素と原子ラベル、
+    2〜4個なら結合長・結合角・二面角を表示する。数値は、最後に作った表示の座標から、Python側で求める。
+    1つの部品で作る表示は、1度に1つだけ使う(「①」と「③」は、別々の部品を使う)。
     """
-    tolerance = config_loader.load_yaml("builder.yaml")["bond_tolerance_angstrom"]
-    mol = molecule.from_atoms(structure.symbols, structure.coords, tolerance=tolerance)
-    return builder_view.render_structure_view(builder_view.build_state(mol))
+
+    def __init__(self, callback_prefix="qchem_preview"):
+        self._coords = None
+        self._callback = colab_widgets.register_callback(self._on_request, prefix=callback_prefix)
+
+    def render(self, symbols, coords):
+        """元素記号と座標[Å]から、表示専用のview(py3Dmol)を作る。"""
+        tolerance = config_loader.load_yaml("builder.yaml")["bond_tolerance_angstrom"]
+        mol = molecule.from_atoms(symbols, coords, tolerance=tolerance)
+        self._coords = mol.coords
+        return builder_view.render_structure_view(builder_view.build_state(mol), callback_name=self._callback)
+
+    def render_structure(self, structure):
+        """共通の構造(common_backend.io_reader.Structure)から、表示専用のviewを作る。"""
+        return self.render(structure.symbols, structure.coords)
+
+    def _on_request(self, request):
+        """JavaScriptから呼ばれる。`measure_selection` の要求に、選んだ原子の数値を返す。"""
+        if (self._coords is None or not isinstance(request, dict)
+                or request.get("op") != "measure_selection"):
+            return JSON({"measure": None, "error": ""})
+        return JSON(builder_view.measure_selection_response(self._coords, request.get("indices")))
 
 
 class ConditionSync:
@@ -168,6 +190,7 @@ class BuilderPanel:
     # --- ファイルの読み込みと編集操作 ---------------------------------------------
 
     def _on_file_received(self, content, filename):
+        """ファイルの構造を読み込む。成功したら、ダウンロード名の既定を、ファイル名から拡張子を除いた名前にする。"""
         try:
             structure = inputs.read_uploaded_structure(content, filename)
             charge, multiplicity = 0, 1
@@ -180,14 +203,20 @@ class BuilderPanel:
         self._store_values()
         self._session.load(structure.symbols, structure.coords, charge, multiplicity)
         self._show_values()
+        self.name_input.value = os.path.splitext(filename)[0]
         self._say("")
         self._render()
 
     def _on_request(self, request):
         """JavaScriptから呼ばれる。操作を反映して、新しい状態を返す。
 
-        "measure" は、構造を変えずに、選んだ原子の結合長・結合角・二面角を返す操作。
+        "measure" は、構造を変えずに、数値調整で選んだ原子の結合長・結合角・二面角を返す操作。
+        "measure_selection" は、構造を変えずに、構造選択で選んだ原子(選んだ順の番号)の結合長(2個)・結合角(3個)・
+        二面角(4個)を返す操作(戻り値は builder_view.measure_selection_response の辞書)。
         """
+        if isinstance(request, dict) and request.get("op") == "measure_selection":
+            return JSON(builder_view.measure_selection_response(
+                self._session.molecule.coords, request.get("indices")))
         error, measured = "", None
         try:
             name = request.get("op")

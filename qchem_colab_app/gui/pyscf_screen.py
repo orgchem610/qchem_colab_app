@@ -75,8 +75,9 @@ def build_app():
     # .inpと構造ビルダーが指定した電荷・スピン多重度を、入力欄に反映する
     sync = builder_screen.ConditionSync(charge_input, mult_input, defaults["gui_defaults"]["charge"],
                                         defaults["gui_defaults"]["multiplicity"])
+    file_preview = builder_screen.StructurePreview(callback_prefix="qchem_preview")
     file_input = parts.StructureFileInput(callback_prefix="qchem_drop", on_received=sync.on_input_file,
-                                          structure_renderer=builder_screen.render_structure_preview)
+                                          structure_renderer=file_preview.render_structure)
 
     # 構造ビルダーの「初期構造として設定する」で、①の入力を置き換える
     def _apply_built_structure(content, filename, charge, multiplicity):
@@ -112,7 +113,9 @@ def build_app():
 
     # --- ③ 可視化エリア ---------------------------------------------------
     viz_header = widgets.HTML("<h4>③ 可視化</h4>")
-    energy_viewer = parts.EnergyStructureViewer(callback_prefix="qchem_plot")
+    result_preview = builder_screen.StructurePreview(callback_prefix="qchem_result_preview")
+    energy_viewer = parts.EnergyStructureViewer(callback_prefix="qchem_plot",
+                                                structure_renderer=result_preview.render)
     vib_viewer = parts.VibrationViewer()
 
     mo_dd = widgets.Dropdown(description="分子軌道", options=[], disabled=True,
