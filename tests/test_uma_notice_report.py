@@ -19,22 +19,24 @@ class TestNotice(unittest.TestCase):
     def test_primary_source_urls_are_the_expected_ones(self):
         self.assertEqual(uma_notice.LICENSE_URL, "https://huggingface.co/facebook/UMA/blob/main/LICENSE")
         self.assertEqual(uma_notice.MODEL_CARD_URL, "https://huggingface.co/facebook/UMA")
-        self.assertEqual(uma_notice.PAPER_URL, "https://arxiv.org/abs/2506.23971")
-
-    def test_citation_matches_the_paper_named_on_the_model_card(self):
-        self.assertIn("UMA: A Family of Universal Models for Atoms", uma_notice.CITATION)
-        self.assertIn("2506.23971", uma_notice.CITATION)
-        self.assertTrue(uma_notice.PAPER_URL.endswith("2506.23971"))
 
     def test_plain_text_notice_links_to_the_primary_sources(self):
         text = uma_notice.notice_text()
-        for expected in (uma_notice.UMA_LICENSE_NAME, uma_notice.LICENSE_URL,
-                         uma_notice.MODEL_CARD_URL, uma_notice.CITATION, uma_notice.PAPER_URL):
+        for expected in (uma_notice.UMA_LICENSE_NAME, uma_notice.LICENSE_URL, uma_notice.MODEL_CARD_URL):
             self.assertIn(expected, text)
 
-    def test_notice_asks_for_the_citation_without_adding_interpretation(self):
+    def test_notice_leaves_the_decision_to_cite_to_the_reader(self):
+        # 論文の書誌・URLは載せない。引用の要否は、利用者が一次情報を読んで判断する(ノートブック冒頭と同じ方針)
         text = uma_notice.notice_text()
-        self.assertIn("以下の論文を引用してください", text)
+        self.assertIn("一次情報をご確認ください", text)
+        self.assertNotIn("を引用してください", text)
+        self.assertNotIn("Wood, B. M.", text)
+        self.assertNotIn("2506.23971", text)
+        self.assertFalse(hasattr(uma_notice, "CITATION"))
+        self.assertFalse(hasattr(uma_notice, "PAPER_URL"))
+
+    def test_notice_adds_no_interpretation(self):
+        text = uma_notice.notice_text()
         # ライセンスの条文の解釈・助言にあたる語は含めない(一次情報を読んで利用者が判断する)
         for interpretation in ("同意能力", "未成年", "義務", "予測値", "誤差"):
             self.assertNotIn(interpretation, text)
@@ -119,8 +121,8 @@ class TestReport(unittest.TestCase):
 
     def test_notice_is_always_appended(self):
         text = _build(freq_result=None)
-        self.assertIn(uma_notice.CITATION, text)
         self.assertIn(uma_notice.LICENSE_URL, text)
+        self.assertIn(uma_notice.MODEL_CARD_URL, text)
 
     def test_no_secrets_are_written(self):
         os.environ["HF_TOKEN"] = "hf_secret_for_test"

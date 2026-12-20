@@ -67,7 +67,7 @@ class TestDropZoneHtml(unittest.TestCase):
     def test_contains_callback_extensions_and_size_limit(self):
         html_text = cw.build_drop_zone_html("qchem_cb_drop", uid="qchem_drop_t")
         self.assertIn("qchem_cb_drop", html_text)
-        for ext in (".xyz", ".com", ".gjf", ".pdb"):
+        for ext in (".xyz", ".com", ".gjf", ".pdb", ".inp"):
             self.assertIn(ext, html_text)
         self.assertIn(str(cw.MAX_DROPPED_FILE_BYTES), html_text)
 
