@@ -11,7 +11,7 @@ PySCF版のGUI一式を組み立てるモジュール。
       差し替えやすく、また、PySCFやColabなしで計算の流れを単体テストできるようにするため)。
       このファイルは、入力値の収集、アップロードされたファイルの読み込みと検証、結果の表示、
       例外の利用者向けメッセージへの変換だけを行う。
-    - 画面はおおまかに次の4ブロックに分かれる:
+    - 画面はおおまかに次の4ブロックに分かれる(①の直前に、構造ビルダー[gui/builder_screen.py]を置く):
         ① 入力(構造ファイルのドラッグ&ドロップ/選択・計算条件)
         ② 実行ボタンとログ出力
         ③ 可視化(エネルギー推移[点をクリックで対応する構造を表示]・
@@ -42,7 +42,7 @@ import ipywidgets as widgets
 from IPython.display import display, clear_output
 
 from qchem_colab_app.common_backend import config_loader, io_reader, version
-from qchem_colab_app.gui import parts, inputs, outputs, plot_common
+from qchem_colab_app.gui import builder_screen, parts, inputs, outputs, plot_common
 from qchem_colab_app.pyscf_backend import engine, pipeline, visualizer_pyscf, analysis_pyscf
 
 
@@ -68,15 +68,27 @@ def build_app():
 
     # 構造ファイルの入力・エネルギーグラフ・振動アニメーション・ダウンロードは、
     # uma_screen.py(UMA版)と共通の部品(gui/parts.py)を使う。
-    file_input = parts.StructureFileInput(callback_prefix="qchem_drop")
+    # 電荷の入力欄は、UMA版(uma_screen.py)と共通の部品(「+1」の形で表示・−1/+1ボタンつき)
+    charge_input = parts.ChargeInput(value=defaults["gui_defaults"]["charge"])
+    mult_input = parts.MultiplicityInput(value=defaults["gui_defaults"]["multiplicity"])
+
+    # .inpと構造ビルダーが指定した電荷・スピン多重度を、入力欄に反映する
+    sync = builder_screen.ConditionSync(charge_input, mult_input, defaults["gui_defaults"]["charge"],
+                                        defaults["gui_defaults"]["multiplicity"])
+    file_input = parts.StructureFileInput(callback_prefix="qchem_drop", on_received=sync.on_input_file,
+                                          structure_renderer=builder_screen.render_structure_preview)
+
+    # 構造ビルダーの「初期構造として設定する」で、①の入力を置き換える
+    def _apply_built_structure(content, filename, charge, multiplicity):
+        file_input.set_file(content, filename)
+        sync.apply_built(charge, multiplicity)
+
+    builder = builder_screen.BuilderPanel(on_apply=_apply_built_structure)
 
     purpose_dd = parts.dropdown_from_list(purposes, "計算目的")
     method_dd = parts.dropdown_from_list(functionals, "計算手法")
     basis_dd = parts.dropdown_from_list(basis_items, "基底関数")
 
-    # 電荷の入力欄は、UMA版(uma_screen.py)と共通の部品(「+1」の形で表示・−1/+1ボタンつき)
-    charge_input = parts.ChargeInput(value=defaults["gui_defaults"]["charge"])
-    mult_input = parts.MultiplicityInput(value=defaults["gui_defaults"]["multiplicity"])
     freq_checkbox = widgets.Checkbox(
         value=defaults["gui_defaults"]["do_frequency"],
         description="振動数計算も実行する",
@@ -84,6 +96,7 @@ def build_app():
 
     input_box = widgets.VBox([
         title,
+        builder.widget,
         widgets.HTML("<h4>① 構造ファイルと計算条件</h4>"),
         *file_input.widgets,
         purpose_dd, method_dd, basis_dd,

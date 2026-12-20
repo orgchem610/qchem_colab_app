@@ -24,7 +24,7 @@ import types
 _MODULES = ("ipywidgets", "IPython", "IPython.display", "google", "google.colab",
             "google.colab.output", "google.colab.files")
 _REPO_MODULES = ("qchem_colab_app.gui.parts", "qchem_colab_app.gui.colab_widgets",
-                 "qchem_colab_app.gui.energy_plot")
+                 "qchem_colab_app.gui.energy_plot", "qchem_colab_app.gui.builder_screen")
 
 
 def _forget(name):

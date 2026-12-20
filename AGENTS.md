@@ -33,8 +33,8 @@
   (どれも1秒未満)。ライブラリが入っていない環境では、`@unittest.skipUnless(real_molecules.HAS_...)`で、そのテストだけをスキップする。
   代用品を使ってよいのは、実物では作れないときだけ(今のライブラリが作らない形の値、実際には起こらない値、Hugging Faceへの接続・
   モデルのダウンロード・GPUが必要なもの)。使うときは、テストファイルの冒頭の説明に、理由を書く。
-- パッケージの依存の向きは、`gui` → `pyscf_backend`・`uma_backend` → `common_backend`(一方向)。`pyscf_backend/`と
-  `uma_backend/`は、お互いをimportしない。バックエンド(`common_backend`・`pyscf_backend`・`uma_backend`)は、`gui`・
+- パッケージの依存の向きは、`gui` → `pyscf_backend`・`uma_backend`・`builder_backend` → `common_backend`(一方向)。`builder_backend`を呼び出す画面は`gui/builder_screen.py`だけ。`pyscf_backend/`と
+  `uma_backend/`は、お互いをimportしない。バックエンド(`common_backend`・`builder_backend`・`pyscf_backend`・`uma_backend`)は、`gui`・
   `ipywidgets`・`IPython`をimportしない。`gui`の共通部品(`parts`など)は、`pyscf_backend`・`uma_backend`をimportしない。
   すべて`tests/test_package_layering.py`で検査する。新しいパッケージを足すときは、このテストの`LAYERS`に、許す依存先を書く。
   新しい画面モジュールを足すときは、`GUI_SCREENS`に、その画面が呼んでよい計算エンジンを書く。
@@ -105,19 +105,21 @@ qchem_colab_app/
 │   ├── pre-merge-commit          # マージのコミット前に、check-agents.shを呼ぶ
 │   └── pre-push                  # main・タグへのpushにAGENTS.mdが含まれていれば、pushを中止する
 ├── config/
+│   ├── builder.yaml          # 構造ビルダーの既定値(元素・結合の判定・ファイル名・.inpの出力内容)
 │   ├── purposes.yaml         # 計算目的の選択肢(現在: 構造最適化のみ)
 │   ├── functionals.yaml      # 計算手法の選択肢(HF, B3LYP)
 │   ├── basis_sets.yaml       # 基底関数の選択肢(3-21G, 6-31G, 6-31G*, 6-31G**)
 │   ├── defaults.yaml         # 電荷・多重度・収束条件などの既定値(PySCF版)
 │   ├── uma_defaults.yaml     # UMA版の既定値(最適化の収束条件・振動数計算の刻み幅など)
 │   └── uma_models.yaml       # UMA版で選べるモデルの一覧
-├── qchem_colab_app/             # 最上位パッケージ(名前空間。下の4つのパッケージを入れる。ここ以外には、.pyファイルを置かない)
+├── qchem_colab_app/             # 最上位パッケージ(名前空間。下の5つのパッケージを入れる。ここ以外には、.pyファイルを置かない)
 │   ├── __init__.py                 # パッケージの説明だけ(何もimportしない)
 │   ├── common_backend/             # バックエンドの共通部品(画面にも計算エンジンにも依存しない。PySCF版・UMA版の両方が使う)
 │   │   ├── __init__.py
 │   │   ├── config_loader.py          # config/のYAMLの読み込み(pyscf_backend・uma_backendの両方が使う)
 │   │   ├── cube.py                    # cubeファイルの値の読み取り(PySCFに依存しない)
-│   │   ├── elements.py                # 元素のデータ(元素記号→原子番号。H〜Xe)
+│   │   ├── elements.py                # 元素のデータ(原子番号・共有結合半径。H〜Xe)
+│   │   ├── gamess_input.py            # GAMESSのインプットファイル(.inp)の読み書き
 │   │   ├── runtime.py                  # GPUの判定(nvidia-smi・torch.cuda)
 │   │   ├── ase_bridge.py               # 共通の構造→ASEのAtoms
 │   │   ├── version.py                 # バージョン番号(__version__。リポジトリ全体で1か所だけ)
@@ -127,6 +129,16 @@ qchem_colab_app/
 │   │   ├── geometry.py                # 結合距離・結合角・二面角の計算(純粋なnumpy。構造表示で選んだ原子の数値に使う)
 │   │   ├── optimization.py             # 構造最適化の結果の入れ物(OptimizationResult。PySCF版・UMA版の共通の親クラス。エンジンに依存しない)
 │   │   └── vibration.py                # 振動数解析の数値計算(中心差分のHessian・並進回転を除いた調和解析・ZPE。純粋なnumpy)
+│   ├── builder_backend/            # 構造ビルダーのバックエンド(common_backendだけを使う)
+│   │   ├── __init__.py               # 説明だけ(何もimportしない)
+│   │   ├── molecule.py                 # 編集する分子のデータ・結合の判定・多重度の整合
+│   │   ├── editing.py                  # 分子の編集操作(追加・置換・結合・電荷・削除・移動)
+│   │   ├── valence.py                  # 原子価のデータと、結合次数・形式電荷の推定
+│   │   ├── hydrogens.py                # 水素原子の自動追加・削除
+│   │   ├── rings.py                    # 原子団(環)の追加(分子として・水素との置換・縮環)
+│   │   ├── measure.py                  # 結合長・結合角・二面角の測定と、数値を指定した調整
+│   │   ├── cleanup.py                  # 結合方向の整理(結合長・結合角・平面性・重なりを整える)
+│   │   └── session.py                  # 現在の分子と、戻る・進むの履歴、画面から届く操作の反映
 │   ├── gui/                        # 画面の層(ipywidgets・ColabのJavaScript連携・3D表示・SVGグラフ)
 │   │   ├── __init__.py               # 説明だけ(何もimportしない)
 │   │   ├── colab_widgets.py            # ブラウザ側JavaScript ↔ Colabのコールバック(ドロップ領域・コールバック登録)
@@ -135,6 +147,9 @@ qchem_colab_app/
 │   │   ├── inputs.py                  # 画面の入力まわりの関数(アップロードされたファイルの取り出し・読み込みと検証・電荷の表示と読み取り)
 │   │   ├── outputs.py                 # 画面の出力まわりの関数(ダウンロード名・ダウンロード項目)
 │   │   ├── parts.py                   # 共通の画面部品(ファイル入力・グラフ+構造表示・振動・ダウンロード・電荷入力・スピン多重度入力)
+│   │   ├── builder_screen.py           # 構造ビルダーの画面(PySCF版・UMA版の中に置く。builder_backendを呼び出す)
+│   │   ├── builder_view.py             # 構造ビルダーの編集表示(py3Dmol+builder_editor.js)を作る
+│   │   ├── builder_editor.js           # 構造ビルダーのブラウザ側(操作の受付・当たり判定・表示)
 │   │   ├── pyscf_screen.py             # PySCF版の画面(ColabApp.ipynbから呼ぶ。pyscf_backendを呼び出す)
 │   │   └── uma_screen.py               # UMA版の画面(ColabApp_UMA.ipynbから呼ぶ。uma_backendを呼び出す)
 │   ├── pyscf_backend/                     # PySCFを計算エンジンとするab initio計算専用(uma_backendからは呼ばない)
@@ -158,6 +173,11 @@ qchem_colab_app/
 └── tests/
     ├── test_io_reader.py / test_config.py / test_visualizer.py   # 入力・設定・分子軌道の可視化(PySCF非依存部分)
     ├── test_cube.py                  # cubeファイルの値の読み取り(common_backend)
+    ├── test_gamess_input.py          # GAMESSのインプットファイルの読み書き(common_backend)
+    ├── test_builder_backend.py       # 分子の編集と、戻る・進むの履歴(builder_backend)
+    ├── test_builder_chemistry.py     # 原子価・結合次数の推定・水素原子の自動追加(builder_backend)
+    ├── test_builder_geometry.py      # 原子団の追加・数値調整・結合方向整理・ラベルの入れ替え(builder_backend)
+    ├── test_builder_screen.py        # 構造ビルダーの画面と表示部分(gui。ipywidgets・Colabの代用品を使用)
     ├── test_plot_common.py          # 原子電荷の色分け・数値ラベル・電荷表・原子のクリック選択(gui。呼び出しを記録する代用品と、実物のpy3Dmolを使用)
     ├── test_geometry.py              # 結合距離・結合角・二面角(common_backend。解析解・ASEとの照合)
     ├── test_optimization.py           # 最適化の結果の共通の親クラスと、PySCF版・UMA版の子クラス(common_backend)
@@ -200,18 +220,19 @@ python3.12 -m unittest discover -s tests -p "test_*.py"
 
 ## パッケージ構成の目的
 
-ノートブック → 画面(`gui`) → 計算エンジン(`pyscf_backend`・`uma_backend`) → 共通部品(`common_backend`)の向きに、
+ノートブック → 画面(`gui`) → バックエンド(`pyscf_backend`・`uma_backend`・`builder_backend`) → 共通部品(`common_backend`)の向きに、
 一方向に依存させるための構成である。
 
 - `common_backend`: 画面にも計算エンジンにも依存しない共通部品(設定の読み込み・バージョン・構造の読み込み・xyz出力・
   エネルギーの換算・元素のデータ・GPUの判定・ASEへの変換・振動数解析の数値計算・結合距離/結合角/二面角の計算・最適化の結果の入れ物)。引数は、プレーンなPythonの値(元素記号・座標・エネルギーの数列等)で完結しており、PySCF版・UMA版の両方が使う。
 - `pyscf_backend`: PySCF専用。PySCFのMole/SCFオブジェクトに直接依存しており、UMA版では使えない。
 - `uma_backend`: UMA専用。`pyscf_backend`を一切importしない(PySCFがインストールされていない環境でも動くようにするため)。
+- `builder_backend`: 構造ビルダー(インプットファイル作成)の分子の編集と履歴。画面にも計算エンジンにも依存しない。
 - `gui`: 画面。共通の画面部品(`parts`・`inputs`・`outputs`・`colab_widgets`・`energy_plot`・`plot_common`)は、
   計算エンジンのパッケージをimportせず、エネルギー・座標・振動数などのプレーンな値だけを受け取る。エンジンごとに違う部分
   (構造表示の見出しに足す情報など)は、部品に関数を渡して差し替える。計算エンジンを呼び出すのは、各画面
-  (`pyscf_screen`・`uma_screen`)だけ。将来のインプットファイル作成(ビルダー)も、画面(`gui/builder_screen.py`)とそのバックエンド
-  (別パッケージ)として加え、「ビルド→計算」を1つのノートブックでできるようにする。
+  (`pyscf_screen`・`uma_screen`)だけ。構造ビルダーの画面(`gui/builder_screen.py`)は、計算の画面の中に置き、
+  「ビルド→計算」を1つのノートブックでできるようにする(PySCF版・UMA版の両方)。
 - ノートブックが読み込んでよいのは、(1)`gui`の画面と、(2)環境準備用の関数(`uma_backend.uma_hf`)だけ。(2)は、トークンを
   画面(ウィジェット)に置かない設計のため、ノートブックのセルが直接受け取る(画面の関心事ではない)。
 
@@ -239,6 +260,80 @@ python3.12 -m unittest discover -s tests -p "test_*.py"
   - 数値の計算は、Python側(`common_backend/geometry.py`)で行う。単体テストで、解析解とASEに照合できるため。
   - 3原子の結合角は、2番目に選んだ原子が頂点。4原子の二面角は、選んだ順に1-2-3-4で、符号はIUPACの規約(−180°〜+180°)。
     選択が1個、または5個以上の間は、数値を表示しない。表示する構造を切り替えたときは、選択を全解除する。
+
+### 構造ビルダー
+
+- 役割の分担: ブラウザ側(`gui/builder_editor.js`)は、操作の受付・当たり判定(画面上の位置と原子の対応)・表示だけを行う。
+  分子の変更は、`{"op": 操作名, ...}`の辞書をColabのコールバックでPython側に渡し、`builder_backend`が行う。
+  JavaScriptは、返ってきた状態(原子・結合・戻る/進むの可否・エラー文)で描き直す。応答を待つ間は、次の操作を送らない。
+- 分子のデータ(`builder_backend.molecule.Molecule`)は変更できないデータで、編集のたびに新しく作る(戻る・進むは、過去の
+  データを差し替えるだけになる)。結合は、ファイルを読み込むときだけ距離から判定し、以後はデータとして持つ。
+  結合次数と原子ごとの形式電荷は、読み込み時に`valence.perceive_orders`で推定する(単結合より0.07 Å以上短い原子対に、
+  原子価の不足分をNetworkXの最大重みマッチングで割り当てる)。画面の表示と水素の自動調整にだけ使い、計算には影響しない。
+- 全体の電荷(`Molecule.charge`)を、出力と「①」に使う。電荷ボタンは、原子の形式電荷と全体の電荷を同時に変える。
+  入力欄で全体の電荷を直接書き換えた場合、原子の形式電荷は変えない。
+- 電荷を持つ原子の原子価は、電子数が同じ中性の元素と同じとする(N+はC、O-はF)。遷移金属は原子価を定めず、
+  水素を自動で増減しない。
+- 水素の自動追加・削除(`autoHydrogen`)は、操作に関係する原子だけに適用する。構造選択の削除では、削除する原子だけに
+  結合していた水素を削除し、水素以外との結合を失った原子に水素を足す(水素を指定して削除した場合は足さない)。
+  消しゴムには適用しない。水素を置き直すときは、混成に合わせた向きにする(遷移状態や立体化学は考慮しない)。
+- 結合が1本の原子の元素を置き換えた場合は、結合長を新しい元素の組に合わせる。H2の結合長は、共有結合半径の和ではなく
+  0.74 Åとする。
+  `.xyz`・`.inp`には結合の情報を書かないため、出力後の結合は、読み込む側が距離から判定する。
+- 原子の元素記号と形式電荷は、3Dmol.jsのラベルではなく、重ねたcanvasに描く(手前の原子に隠れる記号を描かないため)。
+- ボタン・切り替え・元素・チェックボックスの状態は`window.qchemBuilderUi`に持ち、表示を作り直しても引き継ぐ。
+- 「① 構造ファイルと計算条件」の構造表示は、同じ`builder_editor.js`を表示専用(`config.readOnly`)で使い、ビルダーと同じ
+  見た目(元素記号・結合次数)にする。原子ごとの電荷は表示しない。結合は、常に距離から推定する
+  (`gui/builder_screen.render_structure_preview`)。
+- 原子団の追加(`builder_backend/rings.py`): 環は炭素の座標と結合次数の表で持ち、水素は`hydrogens.adjust`で付ける。
+  水素原子の置き換えでは、環の外側を向く水素(いす型ではエクアトリアル)を結合に置き換え、既存の原子から最も離れる向きを選ぶ。
+  縮環では、共有する原子(結合の道)に環の原子を最もよく重ねる向きを選ぶ(2原子の共有では、結合のまわりを5°刻みで探す)。
+  重ね方のずれが0.35 Å以下で、水素以外の原子との距離が1.0 Å以上、共有する両端の原子価が超えない場合だけ追加する
+  (水素以外の原子の追加・削除が必要になる場合は追加しない)。芳香環を縮環する場合は、追加した結合にケクレ構造を割り当てる。
+  複数の結合は、「原子団」ボタンのドラッグで触れた結合を共有する(上の「視点の操作」の後の項を参照)。
+- 数値調整(`builder_backend/measure.py`): 選び方の検査と値の計算はPython側で行う(JavaScriptの`measure`操作で問い合わせる)。
+  3番目・4番目の原子は、直前に選んだ原子と結合していなくてもよい。動かす原子は、グループと、グループ側につながる原子(置換基など)。二面角は、2番目と3番目の結合の2番目の側をまとめて回す。
+  結合が環の中にあって分けられない場合は、グループとグループだけにつながる部分を動かす。スライダーは、離すまでを1つの
+  「戻る」の段階にまとめる(`stroke`)。
+- 結合方向整理(`builder_backend/cleanup.py`): 結合長・1-3距離(結合角)・二重結合と芳香環の1-4距離と平面性・ねじれ形・
+  近すぎる原子の反発を、距離の拘束だけで表し、`scipy.optimize.minimize`(L-BFGS-B)で最小化する。対称な形から抜け出すため、
+  0.05 Åの乱数(種は固定)で始める。ラベル(原子の順番)・結合・結合次数は変えない。分子力学や量子化学計算の代わりではない。
+- 原子ラベルスワップ(`editing.swap_labels`): 原子の元素・位置・形式電荷と、結合の番号を入れ替える。ラベルは入力ファイルでの
+  原子の順番(1始まり)。数値入力欄で番号を入力した原子は、選択した扱いにする。
+- 表示は、py3Dmolのviewに`builder_editor.js`を追記して作る。3Dmol.jsの上に透明なcanvasを重ねて操作を受け取り、
+  座標の変換には`modelToScreen`・`getView`を使う。原子の追加・移動の位置は、基準の原子(何もない場所のクリックでは
+  分子の重心)を通り、画面に平行な平面の上で決める。空の分子では原点に置く。
+- 視点の操作: Option(Alt)+ドラッグで回転、右ドラッグ・Shift+ドラッグで平行移動(`viewer.translate(dx, -dy)`)、ホイールで拡大・縮小。
+  結合(原子も結合もない場所から始めたドラッグだけ)・消しゴム(消しゴム)・電荷・数値調整(通常)・原子ラベルスワップ・
+  構造選択(通常選択)では、ふつうの左ドラッグでも回転する(構造選択で、選択中の原子から始めたドラッグは、その原子の平行移動)。
+  ドラッグの種類は、動き始め(4 px)に決める。
+  追加選択は、クリックならShiftかCtrl/Command、長方形選択・投げ縄選択のドラッグならCtrl/Commandで行う
+  (Shift+ドラッグは、平行移動に使うため)。
+- 結合ボタンは、結合のクリックに加えて、原子から原子へのドラッグでも、結合次数を変える(結合削除では、結合のクリックだけ)。
+- 原子団の複数の結合の共有は、原子団ボタンのドラッグで、軌跡に触れた結合(水素との結合を除く)をすべて対象にする。
+  ドラッグ中、触れた結合は青く太く描く。
+- 構造選択の「通常選択」はクリックだけで選び、ドラッグでの範囲選択は「長方形選択」「投げ縄選択」で行う。
+  結合ボタンの「結合削除」は、結合のクリックだけで削除する(水素の自動調整は結合ボタンの設定に従う)。
+- 構造表示領域の下に「元素記号を表示する」を置く(ビルダーだけ。「①」では常に表示)。オフの場合は、元素記号を描かず、
+  形式電荷の記号だけを描く。原子ラベルスワップでは、元素記号の代わりにラベル(番号)を常に描く。原子を1個選んだときの
+  元素とラベルの表示(構造表示領域の下)は、この設定に関係なく表示する。
+  「①」の表示専用の表示にも、同じチェックボックスと、原子をクリックしたときの元素・ラベルの表示がある。設定は、ビルダーとは
+  別に覚える(`window.qchemPreviewUi`と`window.qchemBuilderUi`)。
+- ファイルアップロード欄とボタンの間に、選択中のボタンとモードの機能名と説明を1行で表示する(`config/builder.yaml`の
+  `descriptions`。ボタンとモードの組ごとに、[機能名, 説明]を書く)。
+- 原子ラベルスワップは「交換」と「一括変更」を持つ。交換では、数値入力欄は原子を強調表示するだけ(選択は、原子のクリックで行い、
+  原子をクリックすると入力欄をリセットする)。一括変更では、構造表示領域の右に、元素記号・現在のラベル・変更後のラベルの表を
+  置く(現在のラベルの昇順)。入力値の検査は「原子ラベルを更新する」を押したときだけ行い、1以上原子数以下の重複しない整数
+  なら`relabel`操作で一括して付け替える。不正な行は赤く示し、「更新に失敗しました」と表示する。
+  構造表示領域の原子をクリックすると、その行の「変更後のラベル」にカーソルを置く。
+- 結合方向整理の実行後は、構造表示領域の上端に「構造を自動調整しました」を2秒間表示する。
+- 「①」の結合・結合次数は、ビルダーで作った構造も含めて、常に原子間距離から推定する。
+- 電荷・スピン多重度の入力欄の値は、操作の前に分子へ記録し、戻る・進むと一緒に戻る。構造が変わって電子数と矛盾した
+  多重度は、1(偶数電子)か2(奇数電子)に直す。
+- `.inp`の`$CONTRL`(SCFTYP・ICHARG・MULT)と`$DATA`は構造から作り、ほかのグループは`config/builder.yaml`に書く
+  (「① 構造ファイルと計算条件」の計算手法・基底関数とは連動しない)。
+- `.inp`と構造ビルダーから指定した電荷・多重度は、「①」の入力欄に反映し、値を変えないまま別のファイルを選んだ場合は
+  既定値に戻す。
 
 ### ipywidgetsの版
 
@@ -346,7 +441,6 @@ GPU割り当てを消費しないよう、「ハードウェアアクセラレ�
 - **PySCF版のノートブックへの対応**: ipywidgetsが8.x系に更新された場合に備えて、UMA版の「II-0」のセルと同様のセルを
   `ColabApp.ipynb`にも追加することを検討する。
 - **2つ目の計算目的を追加するとき**: 上記「新しい計算目的を追加するときの方針」の方式を導入する。
-- **インプットファイル作成(ビルダー)**: `gui/builder_screen.py`と、そのバックエンド(別パッケージ)として加える。
 - **UMA版のTS(遷移状態)探索**: `Sella`(外部パッケージ)またはASE組み込みのDimer法のどちらで実装するかは未定。
 - **座標を固定した構造最適化(スキャン)**: 必要になった時点で、UMA版・PySCF版のそれぞれについて検討する。
 - **UMAで最適化した構造への、PySCFによる一点計算**: UMA版の画面から、分子軌道・原子電荷を見られるようにする案。
@@ -419,8 +513,13 @@ GPU割り当てを消費しないよう、「ハードウェアアクセラレ�
   `main`で実行すると、常に動作確認済みの同じ組み合わせになり、開発中のブランチでは、`requirements*.txt`の指定どおりにインストールされる。
 - **lockファイルを作る場所**: Colab上で、ノートブックが自動生成する(PySCF版は「2-c」、UMA版は「3-b」のセル)。生成先はColabの
   `/content/qchem_colab_app/`なので、リリースのときに、ダウンロードして、手元の`main`に置く。
-- **`requirements*.txt`を変更したリリース**: 古いlockファイルには新しいパッケージが含まれず、lockを使うインストールで不足が出るため、
-  Colabで確認する前に、`main`の古いlockを`git rm`で削除して、pushしておく(Colabの実行で、新しいlockが生成される)。
+- **リリース前の最新版の反映**: lockファイルは、ノートブックを実行すると、どのブランチでも書き出される。そのため、`develop`か`feature/*`での
+  Colab実機確認の直後に、その確認で書き出された**最新のlockファイル**をダウンロードしておき、`main`へのマージ(コミットの前)で、
+  `main`のlockファイルを、それに置き換える(手順は「リリースの手順」の1と4)。マージの前に反映するのは、古いlockのままの`main`を
+  push・公開しないため、特に`requirements*.txt`を変更したリリースでは、古いlockに新しいパッケージが含まれず、インストールで不足が出るため。
+  ダウンロードしたあとに`requirements*.txt`や依存パッケージの版が変わる変更を加えたら、確認し直して、ダウンロードし直す。
+- **最新のlockファイルが手に入らなかったとき**(`requirements*.txt`を変更したリリースに限る): `main`の古いlockを`git rm`で削除して、
+  pushしておく。Colabの実行で、新しいlockが生成される(手順は「リリースの手順」の5)。
 - **注意(守ること)**:
   - `main`を`develop`にマージしない(lockファイルが`develop`に入ってしまう)。マージは、常に`develop`→`main`の向き。
   - `develop`・`feature/*`では、lockファイルを`git add -f`しない。
@@ -465,6 +564,13 @@ GPU割り当てを消費しないよう、「ハードウェアアクセラレ�
    - `git config core.hooksPath`が`.githooks`と表示されること。表示されなければ、`git config core.hooksPath .githooks`と
      `chmod +x .githooks/*`を実行する。
    - `git ls-files AGENTS.md`が、`develop`上で`AGENTS.md`と表示されること(追跡されていること)。
+   - **lockファイルの確認**(`main`だけがlockファイルを管理しているため、`main`へのマージの前に、必ず行う):
+     1. `develop`か`feature/名前`を`BRANCH`にしたColab実機確認(PySCF版・UMA版の両方)のあとに、Colab左のファイルパネルで、
+        `qchem_colab_app`フォルダ内の`requirements-lock.txt`(PySCF版の「2-c」が生成)と`requirements-uma-lock.txt`(UMA版の「3-b」が生成)を、
+        右クリックから「ダウンロード」して、`~/Downloads/`に置く(**この2つが、マージの前に反映する、最新のlockファイル**。
+        ダウンロード後に`requirements*.txt`を変更したら、Colabで確認し直して、ダウンロードし直す)。
+     2. `git diff --stat 前回のタグ develop -- requirements.txt requirements-uma.txt`で、前回のリリースから、依存パッケージの指定が
+        変わったかを確認する(変わっていれば、`main`のlockファイルは古く、そのままでは使えない。必ず、1の最新版に置き換える)。
 2. **バージョンの更新**(作業ブランチ上): `common_backend/version.py`・`README.md`冒頭を`X.Y.Z`に更新し、このファイル末尾の「仕様書」を見直し、
    テストを通して、コミットとpushをする(詳しくは「バージョン番号(`__version__`)の更新」)。
 3. **`develop`への統合**: `git checkout develop` → `git pull origin develop` → `git merge --no-ff --no-edit feature/名前` →
@@ -476,17 +582,22 @@ GPU割り当てを消費しないよう、「ハードウェアアクセラレ�
    3. `git diff --name-only --diff-filter=U`(`AGENTS.md`だけが表示されるか、何も表示されないこと)
    4. `git rm --cached --ignore-unmatch AGENTS.md`
    5. `git diff --name-only --diff-filter=U`(何も表示されないこと)と、`git status`(`AGENTS.md`が出ないこと)
-   6. `git commit -m "vX.Y.Z: developをmainに統合"` → `git push origin main`(フックが、`AGENTS.md`の混入を検査する)
-5. **`requirements*.txt`を変更したリリースだけ**: `git rm requirements-lock.txt requirements-uma-lock.txt` →
+   6. **最新のlockファイルの反映**(コミットの前): `cp ~/Downloads/requirements-lock.txt ~/Downloads/requirements-uma-lock.txt .` →
+      `git add -f requirements-lock.txt requirements-uma-lock.txt` →
+      `git status`(2つのlockファイルが`modified:`または`new file:`で出ること。`AGENTS.md`が出ないこと)
+   7. `git commit -m "vX.Y.Z: developをmainに統合"` → `git push origin main`(フックが、`AGENTS.md`の混入を検査する)。
+      このコミットが、`develop`の内容と、動作確認済みの最新のlockファイルを、同時に`main`に入れる。
+5. **最新のlockファイルが手に入らなかったときだけ**(`requirements*.txt`を変更したリリースに限る): `git rm requirements-lock.txt requirements-uma-lock.txt` →
    `git commit -m "古いlockファイルを削除(依存パッケージの変更のため)"` → `git push origin main`(`main`にlockファイルが、まだ無い場合は不要)。
-6. **Colabでの確認とlockファイルの生成**: 両ノートブックを、「1-b」セルの`BRANCH`を`main`にして、上から実行する。PySCF版の「2-c」セルが
-   `requirements-lock.txt`を、UMA版の「3-b」セルが`requirements-uma-lock.txt`を生成する。動作を確認できたら、Colab左のファイルパネルで、
-   `qchem_colab_app`フォルダ内の両ファイルを、右クリックから「ダウンロード」し、手元のリポジトリ直下(`main`が選ばれている状態)に置く。
-7. **lockファイルの記録**(`main`上): `git add -f requirements-lock.txt requirements-uma-lock.txt` →
-   `git status`(`new file:`または`modified:`の2つが出ること。`AGENTS.md`が出ないこと) →
-   `git commit -m "vX.Y.Z: 動作確認済みの依存バージョンを記録(lockファイル)"` → `git push origin main`。
-8. **タグ**: `git tag -a vX.Y.Z -m "変更内容"` → `git push origin vX.Y.Z`(タグは、lockファイルの記録のあとに付ける。タグの時点のlockが、
-   その版の依存バージョンになる)。続けて、GitHubで「Create a new release」を行う。
+6. **`main`でのColab確認**: 両ノートブックを、「1-b」セルの`BRANCH`を`main`にして、上から実行する。「インストールに使用するファイル」が
+   `requirements-lock.txt`(UMA版は`requirements-uma-lock.txt`)になっていることと、動作に問題がないことを確認する。
+   このとき、「2-c」「3-b」のセルが、lockファイルを書き出し直す(上の4の6で反映した内容と同じになるのが、通常)。
+7. **lockファイルの記録し直し**(書き出し直した内容が、反映済みの内容と違うときだけ): Colab左のファイルパネルで、両ファイルを
+   ダウンロードして、手元のリポジトリ直下(`main`が選ばれている状態)に置く → `git add -f requirements-lock.txt requirements-uma-lock.txt` →
+   `git status`(`modified:`の2つが出ること。`AGENTS.md`が出ないこと) →
+   `git commit -m "vX.Y.Z: 動作確認済みの依存バージョンを記録(lockファイル)"` → `git push origin main`。違いがなければ、不要。
+8. **タグ**: `git tag -a vX.Y.Z -m "変更内容"` → `git push origin vX.Y.Z`(タグは、lockファイルの記録(4の6、または7)のあとに付ける。
+   タグの時点のlockが、その版の依存バージョンになる)。続けて、GitHubで「Create a new release」を行う。
 9. **後片付け**: `git branch -d feature/名前` → `git push origin --delete feature/名前` → `git checkout develop`
    (開発に戻る。lockファイルが作業フォルダから消え、`AGENTS.md`が現れるのは正常)。
 
@@ -620,8 +731,8 @@ GPU割り当てを消費しないよう、「ハードウェアアクセラレ�
     - 戻り値: パース結果
     - 目的: 設定読込みを一元化し、ファイルが無いときは配置を確認する日本語メッセージの `FileNotFoundError` にする
     - 呼出先: `CONFIG_DIR`（定数）
-    - 呼出元: `gui.pyscf_screen.build_app`、`gui.uma_screen.build_app`、`pyscf_backend.engine._load_basis`、`pyscf_backend.engine._load_functional`
-    - 関連テスト: `tests/test_config.py`、`tests/test_config_loader.py`、`tests/test_pipeline.py`、`tests/test_uma_config.py`
+    - 呼出元: `gui.builder_screen.BuilderPanel.__init__`、`gui.builder_screen.render_structure_preview`、`gui.pyscf_screen.build_app`、`gui.uma_screen.build_app`、`pyscf_backend.engine._load_basis`、`pyscf_backend.engine._load_functional`
+    - 関連テスト: `tests/test_builder_geometry.py`、`tests/test_config.py`、`tests/test_config_loader.py`、`tests/test_gamess_input.py`、`tests/test_pipeline.py`、`tests/test_uma_config.py`
 
 - `cube.py`
 
@@ -638,12 +749,18 @@ GPU割り当てを消費しないよう、「ハードウェアアクセラレ�
 
 - `elements.py`
 
-  元素に関するデータ（元素記号 → 原子番号の表。H〜Xe）。画面にも計算エンジンにも依存しない。扱える元素の範囲は、この表で決まる。特定のエンジンが扱えない元素の判定（例: PySCF 版の遷移金属）は、そのエンジンのパッケージにある。
+  元素に関するデータ（原子番号・共有結合半径の表。H〜Xe）。画面にも計算エンジンにも依存しない。扱える元素の範囲は、この表で決まる。特定のエンジンが扱えない元素の判定（例: PySCF 版の遷移金属）は、そのエンジンのパッケージにある。
 
   - `ATOMIC_NUMBERS`
     - 目的: 元素記号から原子番号への表（H〜Xe）。読み込める元素の範囲の判定、電荷・スピン多重度の検証で使う全電子数の計算、軌道の数え上げに使う。表はここだけに置く
     - 呼出先: なし
-    - 呼出元: `common_backend.io_reader._read_with_ase`（定数）、`common_backend.io_reader.read_xyz`（定数）、`common_backend.io_reader.validate_charge_and_multiplicity`（定数）、`pyscf_backend.analysis_pyscf._core_and_valence_orbital_counts`（定数）
+    - 呼出元: `builder_backend.editing.change_charge`（定数）、`builder_backend.hydrogens._outer_electrons`（定数）、`builder_backend.molecule.matching_multiplicity`（定数）、`builder_backend.valence.allowed_valences`（定数）、`common_backend.gamess_input.format_gamess_input`（定数）、`common_backend.io_reader._read_with_ase`（定数）、`common_backend.io_reader.read_xyz`（定数）、`common_backend.io_reader.validate_charge_and_multiplicity`（定数）、`gui.builder_screen.BuilderPanel._render`（定数）、`pyscf_backend.analysis_pyscf._core_and_valence_orbital_counts`（定数）
+    - 関連テスト: `tests/test_elements.py`
+
+  - `COVALENT_RADII`
+    - 目的: 元素記号から共有結合半径[Å]への表(Cordero ら, 2008。`ase.data.covalent_radii` と同じ値)。構造ビルダーの結合の判定と結合長に使う
+    - 呼出先: なし
+    - 呼出元: `builder_backend.cleanup._terms`（定数）、`builder_backend.editing._element`（定数）、`builder_backend.molecule.bond_length`（定数）、`builder_backend.valence.perceive_orders`（定数）
     - 関連テスト: `tests/test_elements.py`
 
 - `energy.py`
@@ -733,12 +850,67 @@ GPU割り当てを消費しないよう、「ハードウェアアクセラレ�
     - 呼出元: `bond_angle_deg`、`bond_distance`、`dihedral_deg`
     - 関連テスト: なし
 
+- `gamess_input.py`
+
+  GAMESS のインプットファイル(.inp)の読み書き。書式は GAMESS のマニュアル「Input Description」に従う。画面にも計算エンジンにも依存しない。
+
+  - `_group_body(text, name)`
+    - 引数: ファイルの文字列、グループ名
+    - 戻り値: `$name` から `$END` までの中身(なければ None)
+    - 目的: グループを取り出す。内部補助関数
+    - 呼出先: なし
+    - 呼出元: `parse_gamess_input`
+    - 関連テスト: なし
+
+  - `_is_number(token)`
+    - 引数: 文字列
+    - 戻り値: bool
+    - 目的: 数値として読めるかを調べる。内部補助関数
+    - 呼出先: なし
+    - 呼出元: `_looks_like_atom`、`_parse_atom`
+    - 関連テスト: なし
+
+  - `_looks_like_atom(line)`
+    - 引数: `$DATA` の1行
+    - 戻り値: bool
+    - 目的: 原子の行(名前・核電荷・x・y・z)の形かを調べる。スケール因子付きの基底関数の行は除く。内部補助関数
+    - 呼出先: `_is_number`
+    - 呼出元: `parse_gamess_input`
+    - 関連テスト: なし
+
+  - `_parse_atom(line, scale)`
+    - 引数: 原子の行、座標の倍率
+    - 戻り値: (元素記号, 座標[Å])
+    - 目的: 原子の行を読む。元素は核電荷で決める。内部補助関数
+    - 技術選定・例外: 読めない場合は ValueError
+    - 呼出先: `_is_number`
+    - 呼出元: `parse_gamess_input`
+    - 関連テスト: なし
+
+  - `parse_gamess_input(text) -> dict`
+    - 引数: ファイルの文字列
+    - 戻り値: `symbols`・`coords`[Å]・`charge`・`multiplicity`・`title` の辞書
+    - 目的: インプットファイルを読む。`$DATA` は C1、`COORD` は UNIQUE・CART、`UNITS` は ANGS・BOHR に対応する
+    - 技術選定・例外: 対応していない内容は ValueError。原子を黙って読み飛ばさないように、原子の行の形の行はすべて原子として読む
+    - 呼出先: `_group_body`、`_looks_like_atom`、`_parse_atom`
+    - 呼出元: `common_backend.io_reader._read_gamess`、`gui.builder_screen.BuilderPanel._on_file_received`、`gui.builder_screen.ConditionSync.on_input_file`
+    - 関連テスト: `tests/test_gamess_input.py`
+
+  - `format_gamess_input(symbols, coords, charge=0, multiplicity=1, title="", run_type="OPTIMIZE", groups=()) -> str`
+    - 引数: 元素記号、座標[Å]、電荷、多重度、タイトル、RUNTYP、`$CONTRL` 以外のグループの行
+    - 戻り値: ファイルの文字列
+    - 目的: インプットファイルを作る。多重度 1 は RHF、2 以上は UHF
+    - 技術選定・例外: GAMESS は 1 行の 80 文字目までしか読まないため、タイトルを切り詰め、ASCII にする
+    - 呼出先: `common_backend.elements.ATOMIC_NUMBERS`（定数）
+    - 呼出元: `gui.builder_screen.BuilderPanel._inp_text`
+    - 関連テスト: `tests/test_gamess_input.py`
+
 - `io_reader.py`
 
-  構造ファイルの読込みと、計算前の元素・座標・電荷・スピン検証を担当する。元素の表は `common_backend.elements` を使う。`.xyz` は自前のパーサー、`.com`・`.gjf`・`.pdb` は ASE 経由で読み込む。特定のエンジンが扱えない元素の判定は、そのエンジンのパッケージにある。
+  構造ファイルの読込みと、計算前の元素・座標・電荷・スピン検証を担当する。元素の表は `common_backend.elements` を使う。`.xyz` は自前のパーサー、`.com`・`.gjf`・`.pdb` は ASE 経由、`.inp` は `gamess_input` で読み込む。特定のエンジンが扱えない元素の判定は、そのエンジンのパッケージにある。
 
   - `SUPPORTED_EXTENSIONS`
-    - 目的: `read_structure` が受け付ける拡張子（`.xyz`・`.com`・`.gjf`・`.pdb`）の集合。エラーメッセージで、対応形式を案内するために使う
+    - 目的: `read_structure` が受け付ける拡張子（`.xyz`・`.com`・`.gjf`・`.pdb`・`.inp`）の集合。エラーメッセージで、対応形式を案内するために使う
     - 呼出先: なし
     - 呼出元: `read_structure`（定数）
     - 関連テスト: なし
@@ -746,14 +918,14 @@ GPU割り当てを消費しないよう、「ハードウェアアクセラレ�
   - `StructureError(ValueError)`
     - 目的: 利用者に表示可能な構造入力エラーを表す例外
     - 呼出先: なし
-    - 呼出元: `_read_with_ase`、`read_structure`、`read_xyz`、`validate_charge_and_multiplicity`、`validate_structure`、`gui.inputs.extract_uploaded_file`、`gui.parts.StructureFileInput._update_preview`（例外の捕捉）、`gui.pyscf_screen.build_app`（例外の捕捉）、`gui.uma_screen.build_app`（例外の捕捉）、`pyscf_backend.pipeline.run_calculation`
+    - 呼出元: `_read_gamess`、`_read_with_ase`、`read_structure`、`read_xyz`、`validate_charge_and_multiplicity`、`validate_structure`、`gui.builder_screen.BuilderPanel._on_download_clicked`（例外の捕捉）、`gui.inputs.extract_uploaded_file`、`gui.parts.StructureFileInput._update_preview`（例外の捕捉）、`gui.pyscf_screen.build_app`（例外の捕捉）、`gui.uma_screen.build_app`（例外の捕捉）、`pyscf_backend.pipeline.run_calculation`
     - 関連テスト: `tests/test_gui_input.py`、`tests/test_gui_parts.py`、`tests/test_io_reader.py`、`tests/test_pipeline.py`
 
   - `Structure(symbols: list[str], coords: list[list[float]], comment: str = "")`
     - 目的: 元素記号、Å 単位座標、注釈を保持するデータクラス。PySCF/UMA 共通入力形式
     - 呼出先: なし
-    - 呼出元: `_read_with_ase`、`read_xyz`
-    - 関連テスト: `tests/test_ase_bridge.py`、`tests/test_engine.py`、`tests/test_gui_input.py`、`tests/test_io_reader.py`、`tests/test_pipeline.py`、`tests/test_uma_engine.py`、`tests/test_uma_pipeline.py`
+    - 呼出元: `_read_gamess`、`_read_with_ase`、`read_xyz`、`gui.builder_screen.BuilderPanel._inp_text`
+    - 関連テスト: `tests/test_ase_bridge.py`、`tests/test_builder_screen.py`、`tests/test_engine.py`、`tests/test_gui_input.py`、`tests/test_io_reader.py`、`tests/test_pipeline.py`、`tests/test_uma_engine.py`、`tests/test_uma_pipeline.py`
 
   - `read_xyz(filepath: str) -> Structure`
     - 引数: XYZ ファイルパス
@@ -772,11 +944,20 @@ GPU割り当てを消費しないよう、「ハードウェアアクセラレ�
     - 呼出元: `read_structure`
     - 関連テスト: なし
 
+  - `_read_gamess(filepath: str) -> Structure`
+    - 引数: ファイルのパス
+    - 戻り値: 読み込んだ構造
+    - 目的: `.inp` の構造を読み込む(電荷・多重度は使わない)。内部補助関数
+    - 技術選定・例外: 読めない場合は StructureError
+    - 呼出先: `common_backend.gamess_input.parse_gamess_input`、`StructureError`、`Structure`
+    - 呼出元: `read_structure`
+    - 関連テスト: なし
+
   - `read_structure(filepath: str) -> Structure`
     - 引数: 入力ファイルパス
     - 戻り値: `Structure`
-    - 目的: `.xyz` は `read_xyz`、`.com`/`.gjf`/`.pdb` は ASE に振り分ける
-    - 呼出先: `read_xyz`、`_read_with_ase`、`StructureError`、`SUPPORTED_EXTENSIONS`（定数）
+    - 目的: `.xyz` は `read_xyz`、`.inp` は `_read_gamess`、`.com`/`.gjf`/`.pdb` は ASE に振り分ける
+    - 呼出先: `read_xyz`、`_read_gamess`、`_read_with_ase`、`StructureError`、`SUPPORTED_EXTENSIONS`（定数）
     - 呼出元: `gui.inputs.read_uploaded_structure`
     - 関連テスト: `tests/test_gui_input.py`、`tests/test_io_reader.py`
 
@@ -793,7 +974,7 @@ GPU割り当てを消費しないよう、「ハードウェアアクセラレ�
     - 戻り値: 正常時はなし、矛盾時は `StructureError`
     - 目的: 電子数・多重度の化学的整合性を確認する
     - 呼出先: `StructureError`、`common_backend.elements.ATOMIC_NUMBERS`（定数）
-    - 呼出元: `gui.inputs.load_uploaded_structure`
+    - 呼出元: `gui.builder_screen.BuilderPanel._inp_text`、`gui.inputs.load_uploaded_structure`
     - 関連テスト: `tests/test_gui_input.py`、`tests/test_io_reader.py`
 
 - `optimization.py`
@@ -836,7 +1017,7 @@ GPU割り当てを消費しないよう、「ハードウェアアクセラレ�
   - `__version__`
     - 目的: リポジトリ全体のリリース番号（Git タグと同じ値）を保持する
     - 呼出先: なし
-    - 呼出元: `gui.pyscf_screen.build_app`（定数）、`gui.uma_screen.build_app`（定数）、`pyscf_backend.pipeline.run_calculation`（定数）、`uma_backend.uma_pipeline.run_calculation`（定数）
+    - 呼出元: `gui.builder_screen.BuilderPanel._inp_text`（定数）、`gui.builder_screen.BuilderPanel._xyz_text`（定数）、`gui.pyscf_screen.build_app`（定数）、`gui.uma_screen.build_app`（定数）、`pyscf_backend.pipeline.run_calculation`（定数）、`uma_backend.uma_pipeline.run_calculation`（定数）
     - 関連テスト: `tests/test_pipeline.py`、`tests/test_readme.py`、`tests/test_uma_pipeline.py`、`tests/test_version_sync.py`
 
 - `vibration.py`
@@ -942,7 +1123,7 @@ GPU割り当てを消費しないよう、「ハードウェアアクセラレ�
     - 戻り値: XYZ 形式の文字列（末尾に改行つき）
     - 目的: ファイルに書き出さず、py3Dmol などへ直接渡すための XYZ 文字列を作る
     - 呼出先: `_format_xyz_block`
-    - 呼出元: なし
+    - 呼出元: `gui.builder_screen.BuilderPanel._xyz_text`
     - 関連テスト: `tests/test_writer_xyz.py`
 
   - `multiframe_xyz_string(symbols, coords_list, comments = None) -> str`
@@ -953,6 +1134,685 @@ GPU割り当てを消費しないよう、「ハードウェアアクセラレ�
     - 呼出元: `gui.plot_common.render_vibration`
     - 関連テスト: `tests/test_writer_xyz.py`
 
+### builder_backend
+
+構造ビルダーのバックエンド。`common_backend` だけを import する。
+
+- `__init__.py`
+
+  パッケージの説明だけを持つ。
+
+- `molecule.py`
+
+  編集する分子のデータと、結合の判定。
+
+  - `Molecule(symbols=(), coords=(), bonds=(), charge=0, multiplicity=1, formal_charges=())`
+    - 引数: 元素記号、座標[Å]、結合 (i, j, 次数)、全体の電荷、多重度、原子ごとの形式電荷
+    - 目的: 変更できない分子のデータ
+    - 呼出先: なし
+    - 呼出元: `from_atoms`、`builder_backend.rings._complete_ring`、`builder_backend.rings.fuse_ring`、`builder_backend.session.BuilderSession.__init__`
+    - 関連テスト: なし
+
+    - `__post_init__()`
+      - 目的: 形式電荷の足りない分を0にする
+      - 呼出先: なし
+      - 呼出元: なし
+      - 関連テスト: なし
+
+  - `bond_length(symbol_a, symbol_b)`
+    - 引数: 元素記号 2 つ
+    - 戻り値: 標準の結合長[Å](共有結合半径の和。H2は0.74)
+    - 目的: 追加・置換する原子の結合長と、読み込み時の結合の判定に使う
+    - 呼出先: `common_backend.elements.COVALENT_RADII`（定数）
+    - 呼出元: `builder_backend.cleanup._terms`、`builder_backend.editing.add_bonded_atom`、`builder_backend.editing.replace_element`、`builder_backend.hydrogens.adjust`、`perceive_bonds`、`builder_backend.rings.attach_ring`
+    - 関連テスト: なし
+
+  - `perceive_bonds(symbols, coords, tolerance)`
+    - 引数: 元素記号、座標、許容幅[Å]
+    - 戻り値: 単結合のタプル
+    - 目的: 原子間距離が共有結合半径の和+許容幅以下の原子対を結合とする
+    - 呼出先: `bond_length`
+    - 呼出元: `from_atoms`
+    - 関連テスト: なし
+
+  - `from_atoms(symbols, coords, charge=0, multiplicity=1, tolerance=0.4)`
+    - 引数: 元素記号、座標、電荷、多重度、許容幅
+    - 戻り値: `Molecule`
+    - 目的: 結合・結合次数・形式電荷を判定して分子を作る
+    - 呼出先: `builder_backend.valence.perceive_orders`、`perceive_bonds`、`Molecule`
+    - 呼出元: `builder_backend.session.BuilderSession.load`、`gui.builder_screen.render_structure_preview`
+    - 関連テスト: `tests/test_builder_backend.py`、`tests/test_builder_chemistry.py`、`tests/test_builder_screen.py`
+
+  - `matching_multiplicity(symbols, charge, multiplicity)`
+    - 引数: 元素記号、電荷、多重度
+    - 戻り値: 電子数と矛盾しない多重度
+    - 目的: 矛盾しない指定はそのまま、矛盾する指定は 1(偶数電子)か 2(奇数電子)にする
+    - 呼出先: `common_backend.elements.ATOMIC_NUMBERS`（定数）
+    - 呼出元: `gui.builder_screen.BuilderPanel._show_values`
+    - 関連テスト: `tests/test_builder_backend.py`
+
+- `editing.py`
+
+  分子の編集操作。引数の分子は変更せず、新しい分子を返す。指定の誤りは ValueError。
+
+  - `_element(symbol)`
+    - 引数: 元素記号
+    - 戻り値: 元素記号
+    - 目的: 対応する元素かを検査する。内部補助関数
+    - 呼出先: `common_backend.elements.COVALENT_RADII`（定数）
+    - 呼出元: `add_atom`、`add_bonded_atom`、`replace_element`
+    - 関連テスト: なし
+
+  - `_index(mol, index)`
+    - 引数: 分子、原子番号(0始まり)
+    - 戻り値: 原子番号
+    - 目的: 範囲を検査する。内部補助関数
+    - 呼出先: なし
+    - 呼出元: `add_atom_bonded_at`、`add_bond`、`add_bonded_atom`、`change_charge`、`delete`、`replace_element`、`set_bond`、`swap_labels`、`translate`、`builder_backend.measure.resolve`、`builder_backend.rings._ordered_path`、`builder_backend.rings.attach_ring`
+    - 関連テスト: なし
+
+  - `_vector(values)`
+    - 引数: 3個の数値
+    - 戻り値: タプル
+    - 目的: 有限の3次元ベクトルかを検査する。内部補助関数
+    - 呼出先: なし
+    - 呼出元: `add_atom`、`add_bonded_atom`、`translate`、`builder_backend.rings.add_ring`
+    - 関連テスト: なし
+
+  - `add_atom(mol, element, position)`
+    - 引数: 分子、元素、座標
+    - 戻り値: 新しい分子
+    - 目的: 原子を1個追加する
+    - 呼出先: `_element`、`_vector`
+    - 呼出元: `add_atom_bonded_at`
+    - 関連テスト: `tests/test_builder_backend.py`、`tests/test_builder_chemistry.py`、`tests/test_builder_geometry.py`
+
+  - `replace_element(mol, index, element)`
+    - 引数: 分子、原子番号、元素
+    - 戻り値: 新しい分子
+    - 目的: 元素を入れ替える(結合は保つ。結合が1本の原子は結合長を合わせる。形式電荷は0にする)
+    - 呼出先: `_index`、`_element`、`builder_backend.molecule.bond_length`
+    - 呼出元: なし
+    - 関連テスト: `tests/test_builder_backend.py`、`tests/test_builder_chemistry.py`、`tests/test_builder_screen.py`
+
+  - `add_bond(mol, first, second)`
+    - 引数: 分子、原子番号 2 つ
+    - 戻り値: 新しい分子
+    - 目的: 単結合を追加する(結合があれば変えない)
+    - 呼出先: `_index`
+    - 呼出元: `add_atom_bonded_at`、`builder_backend.rings.attach_ring`、`builder_backend.rings.fuse_ring`
+    - 関連テスト: `tests/test_builder_backend.py`、`tests/test_builder_geometry.py`
+
+  - `set_bond(mol, first, second, order)`
+    - 引数: 分子、原子番号 2 つ、結合次数(1〜3)
+    - 戻り値: 新しい分子
+    - 目的: 結合を指定の次数にする(なければ追加する)
+    - 呼出先: `_index`
+    - 呼出元: `builder_backend.rings._alternate`
+    - 関連テスト: `tests/test_builder_chemistry.py`
+
+  - `change_charge(mol, index, delta)`
+    - 引数: 分子、原子番号、+1か-1
+    - 戻り値: 新しい分子
+    - 目的: 原子の形式電荷と全体の電荷を変える
+    - 技術選定・例外: ありえない電荷は ValueError
+    - 呼出先: `_index`、`common_backend.elements.ATOMIC_NUMBERS`（定数）
+    - 呼出元: なし
+    - 関連テスト: `tests/test_builder_chemistry.py`、`tests/test_builder_geometry.py`、`tests/test_builder_screen.py`
+
+  - `add_atom_bonded_at(mol, anchor, element, position)`
+    - 引数: 分子、結合先、元素、座標
+    - 戻り値: 新しい分子
+    - 目的: 指定の位置に原子を追加し、結合させる
+    - 呼出先: `_index`、`add_atom`、`add_bond`
+    - 呼出元: `add_bonded_atom`
+    - 関連テスト: `tests/test_builder_backend.py`、`tests/test_builder_geometry.py`
+
+  - `add_bonded_atom(mol, anchor, element, direction)`
+    - 引数: 分子、結合先、元素、向き
+    - 戻り値: 新しい分子
+    - 目的: 結合先から指定の向きに、共有結合半径の和だけ離して原子を追加し、結合させる
+    - 呼出先: `_index`、`_vector`、`builder_backend.molecule.bond_length`、`_element`、`add_atom_bonded_at`
+    - 呼出元: なし
+    - 関連テスト: `tests/test_builder_backend.py`、`tests/test_builder_chemistry.py`、`tests/test_builder_geometry.py`
+
+  - `delete(mol, atoms=(), bonds=())`
+    - 引数: 分子、原子番号、結合の原子番号の組
+    - 戻り値: 新しい分子
+    - 目的: 原子と結合を削除して番号を詰め、削除した原子の形式電荷を全体の電荷から引く
+    - 呼出先: `_index`
+    - 呼出元: `builder_backend.hydrogens.adjust`、`builder_backend.hydrogens.delete`、`builder_backend.rings.attach_ring`
+    - 関連テスト: `tests/test_builder_backend.py`、`tests/test_builder_geometry.py`
+
+  - `relabel(mol, labels)`
+    - 引数: 分子、各原子の新しいラベル(1始まり)のリスト
+    - 戻り値: 新しい分子
+    - 目的: 全原子のラベル(入力ファイルでの順番)を一括で付け替える。位置・元素・形式電荷・結合の番号も入れ替わる
+    - 呼出先: なし
+    - 呼出元: なし
+    - 関連テスト: `tests/test_builder_geometry.py`、`tests/test_builder_screen.py`
+  - `swap_labels(mol, first, second)`
+    - 引数: 分子、原子番号 2 つ
+    - 戻り値: 新しい分子
+    - 目的: 2原子の番号(入力ファイルでの順番)を入れ替える。位置・元素・形式電荷・結合の番号も入れ替わる
+    - 呼出先: `_index`
+    - 呼出元: なし
+    - 関連テスト: `tests/test_builder_geometry.py`
+
+  - `translate(mol, atoms, vector)`
+    - 引数: 分子、原子番号、移動量
+    - 戻り値: 新しい分子
+    - 目的: 指定の原子を平行移動する
+    - 呼出先: `_index`、`_vector`
+    - 呼出元: なし
+    - 関連テスト: `tests/test_builder_backend.py`
+
+- `valence.py`
+
+  原子価のデータと、読み込んだ構造の結合次数・形式電荷の推定。
+
+  - `allowed_valences(symbol, charge=0)`
+    - 引数: 元素記号、形式電荷
+    - 戻り値: 原子価のタプル(定めていなければ空)
+    - 目的: 電荷を持つ原子は、電子数が同じ元素の原子価にする
+    - 呼出先: `common_backend.elements.ATOMIC_NUMBERS`（定数）
+    - 呼出元: `target_valence`
+    - 関連テスト: なし
+
+  - `target_valence(symbol, charge, bond_sum)`
+    - 引数: 元素記号、形式電荷、結合次数の和
+    - 戻り値: 満たすべき原子価(定めていなければ None)
+    - 目的: 水素の数を決める
+    - 呼出先: `allowed_valences`
+    - 呼出元: `builder_backend.hydrogens.adjust`、`builder_backend.rings._alternate`、`builder_backend.rings.fuse_ring`
+    - 関連テスト: `tests/test_builder_chemistry.py`
+
+  - `_neutral_target(symbol, degree, terminals)`
+    - 引数: 元素記号、結合している原子の数、末端のO・Sの数
+    - 戻り値: 原子価
+    - 目的: 構造式で使う原子価を決める(超原子価・ニトロ基など)。内部補助関数
+    - 呼出先: なし
+    - 呼出元: `perceive_orders`
+    - 関連テスト: なし
+
+  - `perceive_orders(symbols, coords, bonds, total_charge=0)`
+    - 引数: 元素記号、座標、単結合の一覧、全体の電荷
+    - 戻り値: (結合次数を入れた結合, 形式電荷)
+    - 目的: 構造式を推定する
+    - 技術選定・例外: NetworkX の max_weight_matching を使う。一酸化炭素やアジドなど、形式電荷が隣り合う構造は正しく推定できない場合がある
+    - 呼出先: `common_backend.elements.COVALENT_RADII`（定数）、`_neutral_target`
+    - 呼出元: `builder_backend.molecule.from_atoms`
+    - 関連テスト: なし
+
+- `hydrogens.py`
+
+  水素原子の自動追加・削除。
+
+  - `_add(a, b, scale=1.0)`
+    - 引数: ベクトル2つ、倍率
+    - 戻り値: ベクトル
+    - 目的: a + b×倍率。内部補助関数
+    - 呼出先: なし
+    - 呼出元: `_directions`、`_perpendicular`、`adjust`
+    - 関連テスト: なし
+
+  - `_cross(a, b)`
+    - 引数: ベクトル2つ
+    - 戻り値: ベクトル
+    - 目的: 外積。内部補助関数
+    - 呼出先: なし
+    - 呼出元: `_directions`
+    - 関連テスト: なし
+
+  - `_unit(vector)`
+    - 引数: ベクトル
+    - 戻り値: 単位ベクトルか None
+    - 目的: 正規化する。内部補助関数
+    - 呼出先: なし
+    - 呼出元: `_directions`、`_perpendicular`、`adjust`
+    - 関連テスト: なし
+
+  - `_perpendicular(axis, hint=None)`
+    - 引数: 単位ベクトル、向きの候補
+    - 戻り値: 単位ベクトル
+    - 目的: 垂直な向きを作る。内部補助関数
+    - 呼出先: `_unit`、`_add`
+    - 呼出元: `_directions`
+    - 関連テスト: なし
+
+  - `_outer_electrons(symbol)`
+    - 引数: 元素記号
+    - 戻り値: 最外殻電子の数
+    - 目的: 非共有電子対の数の計算に使う。内部補助関数
+    - 呼出先: `common_backend.elements.ATOMIC_NUMBERS`（定数）
+    - 呼出元: `builder_backend.cleanup._ideal_angle`、`adjust`
+    - 関連テスト: なし
+
+  - `_directions(existing, count, steric, reference)`
+    - 引数: 既存の結合の向き、水素の数、電子対の数、ねじれの基準
+    - 戻り値: 向きのリスト
+    - 目的: 混成に合わせた水素の向きを作る。内部補助関数
+    - 呼出先: `_unit`、`_add`、`_perpendicular`、`_cross`
+    - 呼出元: `adjust`
+    - 関連テスト: なし
+
+  - `adjust(mol, atoms, reposition=())`
+    - 引数: 分子、対象の原子番号、置き直す原子番号
+    - 戻り値: 新しい分子
+    - 目的: 水素の数を原子価に合わせる
+    - 呼出先: `builder_backend.valence.target_valence`、`_unit`、`_add`、`_outer_electrons`、`_directions`、`builder_backend.molecule.bond_length`、`builder_backend.editing.delete`
+    - 呼出元: `delete`、`builder_backend.rings._complete_ring`、`builder_backend.rings.fuse_ring`、`builder_backend.session._with_hydrogens`
+    - 関連テスト: なし
+
+  - `delete(mol, atoms=(), bonds=())`
+    - 引数: 分子、原子番号、結合の原子番号の組
+    - 戻り値: 新しい分子
+    - 目的: 削除して、水素を調整する
+    - 呼出先: `builder_backend.editing.delete`、`adjust`
+    - 呼出元: `builder_backend.session._with_hydrogens`
+    - 関連テスト: なし
+
+- `rings.py`
+
+  原子団(環)の追加。追加できない指定は、そのまま表示できる日本語メッセージの ValueError。
+
+  - `RINGS`
+    - 目的: 原子団の名前から、炭素原子の座標と結合次数の表(`benzene`・`cyclopropane`・`cyclobutane`・`cyclopentane`・`chair`・`boat`)
+    - 呼出先: なし
+    - 呼出元: `_template`（定数）、`attach_ring`（定数）
+    - 関連テスト: なし
+
+  - `_polygon(size, length)`
+    - 引数: 辺の数、辺の長さ
+    - 戻り値: 座標
+    - 目的: 正多角形の頂点を作る。内部補助関数
+    - 呼出先: なし
+    - 呼出元: `_cyclopentane`
+    - 関連テスト: なし
+
+  - `_rotation(axis, degrees)`
+    - 引数: 軸、角度
+    - 戻り値: 回転行列
+    - 目的: 軸まわりの回転行列を作る。内部補助関数
+    - 呼出先: なし
+    - 呼出元: `_cyclopentane`、`_placements`、`_rotation_between`、`attach_ring`
+    - 関連テスト: なし
+
+  - `_rotation_between(source, target)`
+    - 引数: 単位ベクトル2つ
+    - 戻り値: 回転行列
+    - 目的: source を target に重ねる回転行列を作る。内部補助関数
+    - 呼出先: `_rotation`
+    - 呼出元: `_placements`、`attach_ring`
+    - 関連テスト: なし
+
+  - `_cyclobutane(length=1.55, pucker=0.13)`
+    - 引数: 辺の長さ、折れ曲がり
+    - 戻り値: 座標
+    - 目的: 折れ曲がったシクロブタンの炭素の座標。内部補助関数
+    - 呼出先: なし
+    - 呼出元: なし
+    - 関連テスト: なし
+
+  - `_cyclopentane(length=1.54, flap=25.0)`
+    - 引数: 辺の長さ、折り曲げ角
+    - 戻り値: 座標
+    - 目的: 封筒形のシクロペンタンの炭素の座標。内部補助関数
+    - 呼出先: `_polygon`、`_rotation`
+    - 呼出元: なし
+    - 関連テスト: なし
+
+  - `_chair(length=1.53)`
+    - 引数: 辺の長さ
+    - 戻り値: 座標
+    - 目的: いす型シクロヘキサンの炭素の座標。内部補助関数
+    - 呼出先: なし
+    - 呼出元: なし
+    - 関連テスト: なし
+
+  - `_boat(length=1.53)`
+    - 引数: 辺の長さ
+    - 戻り値: 座標
+    - 目的: 舟型シクロヘキサンの炭素の座標。内部補助関数
+    - 呼出先: なし
+    - 呼出元: なし
+    - 関連テスト: なし
+
+  - `_template(name)`
+    - 引数: 原子団の名前
+    - 戻り値: (重心を原点にした座標, 結合次数)
+    - 目的: 名前から環の表を取り出す。内部補助関数
+    - 呼出先: `RINGS`（定数）
+    - 呼出元: `_complete_ring`、`fuse_ring`
+    - 関連テスト: なし
+
+  - `_as_tuples(array)`
+    - 引数: 配列
+    - 戻り値: タプル
+    - 目的: 座標をタプルにする。内部補助関数
+    - 呼出先: なし
+    - 呼出元: `_complete_ring`、`attach_ring`、`fuse_ring`
+    - 関連テスト: なし
+
+  - `_merge(mol, fragment)`
+    - 引数: 分子2つ
+    - 戻り値: 分子
+    - 目的: 2つの分子を1つにまとめる。内部補助関数
+    - 呼出先: なし
+    - 呼出元: `add_ring`、`attach_ring`、`fuse_ring`
+    - 関連テスト: なし
+
+  - `_complete_ring(name, rotation=None, center=(0.0, 0.0, 0.0))`
+    - 引数: 名前、回転、中心
+    - 戻り値: 分子
+    - 目的: 水素原子まで付いた環の分子を作る。内部補助関数
+    - 呼出先: `_template`、`builder_backend.molecule.Molecule`、`_as_tuples`、`builder_backend.hydrogens.adjust`
+    - 呼出元: `add_ring`、`attach_ring`
+    - 関連テスト: なし
+
+  - `add_ring(mol, ring, position, axes)`
+    - 引数: 分子、名前、座標、画面の右向き・上向き
+    - 戻り値: 新しい分子
+    - 目的: 何もない場所に、画面に向けた環の分子を追加する
+    - 呼出先: `builder_backend.editing._vector`、`_merge`、`_complete_ring`
+    - 呼出元: なし
+    - 関連テスト: `tests/test_builder_geometry.py`
+
+  - `_neighbors(mol, index)`
+    - 引数: 分子、原子番号
+    - 戻り値: 番号のリスト
+    - 目的: 結合している原子を返す。内部補助関数
+    - 呼出先: なし
+    - 呼出元: `attach_ring`、`fuse_ring`
+    - 関連テスト: `tests/test_builder_geometry.py`
+
+  - `_clearance(points, others)`
+    - 引数: 座標2組
+    - 戻り値: 最小の距離
+    - 目的: 2組の点の間の最小距離を返す。内部補助関数
+    - 呼出先: なし
+    - 呼出元: `attach_ring`、`fuse_ring`
+    - 関連テスト: なし
+
+  - `attach_ring(mol, ring, atom)`
+    - 引数: 分子、名前、水素原子の番号
+    - 戻り値: 新しい分子
+    - 目的: 水素原子を環に置き換える
+    - 技術選定・例外: 水素原子以外・重なる場合は ValueError
+    - 呼出先: `builder_backend.editing._index`、`_neighbors`、`_complete_ring`、`RINGS`（定数）、`_rotation_between`、`builder_backend.molecule.bond_length`、`_rotation`、`_clearance`、`builder_backend.editing.delete`、`_as_tuples`、`_merge`、`builder_backend.editing.add_bond`
+    - 呼出元: なし
+    - 関連テスト: `tests/test_builder_geometry.py`
+
+  - `_ordered_path(mol, bonds)`
+    - 引数: 分子、結合の組
+    - 戻り値: 原子番号の道
+    - 目的: 選んだ結合が、1本につながった道であれば順に並べる。内部補助関数
+    - 呼出先: `builder_backend.editing._index`
+    - 呼出元: `fuse_ring`
+    - 関連テスト: なし
+
+  - `_fit(source, target)`
+    - 引数: 点群2組
+    - 戻り値: (回転行列, 平行移動)
+    - 目的: source を target に最もよく重ねる(鏡映なし)。内部補助関数
+    - 呼出先: なし
+    - 呼出元: `_placements`
+    - 関連テスト: なし
+
+  - `_placements(template, shared)`
+    - 引数: 環の座標、共有する原子の座標
+    - 戻り値: (並び, 座標) の候補
+    - 目的: 共有する原子に重ねる環の置き方の候補を作る。内部補助関数
+    - 呼出先: `_fit`、`_rotation_between`、`_rotation`
+    - 呼出元: `fuse_ring`
+    - 関連テスト: なし
+
+  - `fuse_ring(mol, ring, bonds, auto=False)`
+    - 引数: 分子、名前、結合の組、水素の自動調整
+    - 戻り値: 新しい分子
+    - 目的: 指定した結合(の道)を共有する環を追加する
+    - 技術選定・例外: 重ね方のずれ0.35 Å超、水素以外の原子との距離1.0 Å未満、原子価超過は ValueError
+    - 呼出先: `_template`、`_ordered_path`、`_neighbors`、`_placements`、`_clearance`、`builder_backend.valence.target_valence`、`_merge`、`builder_backend.molecule.Molecule`、`_as_tuples`、`builder_backend.editing.add_bond`、`_alternate`、`builder_backend.hydrogens.adjust`
+    - 呼出元: なし
+    - 関連テスト: `tests/test_builder_geometry.py`
+
+  - `_alternate(mol, chain)`
+    - 引数: 分子、追加した結合の原子の並び
+    - 戻り値: 新しい分子
+    - 目的: 追加した結合に二重結合を割り当てる(ケクレ構造)。内部補助関数
+    - 呼出先: `builder_backend.valence.target_valence`、`builder_backend.editing.set_bond`
+    - 呼出元: `fuse_ring`
+    - 関連テスト: なし
+
+- `measure.py`
+
+  結合長・結合角・二面角の測定と、数値を指定した調整。
+
+  - `_adjacency(mol)`
+    - 引数: 分子
+    - 戻り値: 集合のリスト
+    - 目的: 結合している原子の一覧を作る。内部補助関数
+    - 呼出先: なし
+    - 呼出元: `_moving`、`resolve`
+    - 関連テスト: なし
+
+  - `_reach(adjacency, starts, blocked=(), cut=())`
+    - 引数: 結合の一覧、出発点、通らない原子・結合
+    - 戻り値: 原子番号の集合
+    - 目的: 結合をたどって到達できる原子を返す。内部補助関数
+    - 呼出先: なし
+    - 呼出元: `_moving`、`resolve`
+    - 関連テスト: なし
+
+  - `resolve(mol, group, others)`
+    - 引数: 分子、グループ、2〜4番目の原子
+    - 戻り値: グループの基準の原子
+    - 目的: 選び方を検査する
+    - 技術選定・例外: グループは2番目の原子と1本の結合(別の分子なら最も近い原子)、3番目・4番目は結合していなくてもよい。違反は ValueError
+    - 呼出先: `builder_backend.editing._index`、`_adjacency`、`_reach`
+    - 呼出元: `measure`、`set_value`
+    - 関連テスト: `tests/test_builder_geometry.py`
+
+  - `_angle(a, b)`
+    - 引数: ベクトル2つ
+    - 戻り値: 角度[°]
+    - 目的: 2つのベクトルの角度。内部補助関数
+    - 呼出先: なし
+    - 呼出元: `_value`
+    - 関連テスト: `tests/test_builder_geometry.py`
+
+  - `_dihedral(p1, p2, p3, p4)`
+    - 引数: 座標4つ
+    - 戻り値: 二面角[°]
+    - 目的: 二面角を返す。内部補助関数
+    - 技術選定・例外: 一直線の場合は ValueError
+    - 呼出先: なし
+    - 呼出元: `_value`
+    - 関連テスト: `tests/test_builder_geometry.py`
+
+  - `_value(coords, reference, others)`
+    - 引数: 座標、基準の原子、原子の列
+    - 戻り値: 値
+    - 目的: 原子の数に応じて、結合長・結合角・二面角を返す。内部補助関数
+    - 呼出先: `_angle`、`_dihedral`
+    - 呼出元: `measure`、`set_value`
+    - 関連テスト: なし
+
+  - `measure(mol, group, others)`
+    - 引数: 分子、グループ、2〜4番目の原子
+    - 戻り値: (種類, 値)
+    - 目的: 選んだ原子の値を返す(種類は length・angle・dihedral。原子が足りなければ None)
+    - 呼出先: `resolve`、`_value`
+    - 呼出元: `builder_backend.session.BuilderSession.measure`
+    - 関連テスト: `tests/test_builder_geometry.py`、`tests/test_builder_screen.py`
+
+  - `_moving(mol, group, reference, others)`
+    - 引数: 分子、グループ、基準の原子、2〜4番目の原子
+    - 戻り値: 原子番号の集合
+    - 目的: 調整で動かす原子を決める。内部補助関数
+    - 呼出先: `_adjacency`、`_reach`
+    - 呼出元: `set_value`
+    - 関連テスト: なし
+
+  - `_rotate(coords, moving, origin, axis, degrees)`
+    - 引数: 座標、動かす原子、軸の位置・向き、角度
+    - 戻り値: 座標
+    - 目的: 指定の原子を軸まわりに回す。内部補助関数
+    - 呼出先: なし
+    - 呼出元: `set_value`
+    - 関連テスト: なし
+
+  - `set_value(mol, group, others, value)`
+    - 引数: 分子、グループ、2〜4番目の原子、値
+    - 戻り値: 新しい分子
+    - 目的: 結合長(平行移動)・結合角・二面角(回転)を指定の値にする
+    - 技術選定・例外: 範囲外は ValueError
+    - 呼出先: `resolve`、`_moving`、`_value`、`_rotate`
+    - 呼出元: なし
+    - 関連テスト: `tests/test_builder_geometry.py`、`tests/test_builder_screen.py`、`tests/test_gui_parts.py`
+
+- `cleanup.py`
+
+  結合方向の整理。原子・結合次数・原子の順番は変えず、座標だけを整える。
+
+  - `_aromatic_rings(mol, graph, rings)`
+    - 引数: 分子、結合のグラフ、環の一覧
+    - 戻り値: 芳香環の一覧
+    - 目的: 6員環(全原子が二重結合を持つ)と5員環(二重結合2本と孤立電子対)を芳香環とする。内部補助関数
+    - 呼出先: なし
+    - 呼出元: `_terms`
+    - 関連テスト: なし
+
+  - `_ideal_angle(mol, graph, atom, aromatic_atoms)`
+    - 引数: 分子、グラフ、原子、芳香環の原子
+    - 戻り値: 結合角[°]
+    - 目的: 原子を中心とする結合角の目安を返す(配位数が5以上は None)。内部補助関数
+    - 呼出先: `builder_backend.hydrogens._outer_electrons`
+    - 呼出元: `_terms`
+    - 関連テスト: なし
+
+  - `_third_side(a, b, degrees)`
+    - 引数: 辺2つ、間の角
+    - 戻り値: 距離
+    - 目的: 余弦定理で、1-3距離を返す。内部補助関数
+    - 呼出先: なし
+    - 呼出元: `_terms`
+    - 関連テスト: なし
+
+  - `_end_distance(a, b, c, first, second, dihedral)`
+    - 引数: 結合長3つ、結合角2つ、二面角
+    - 戻り値: 距離
+    - 目的: 4原子の両端の距離(1-4距離)を返す。内部補助関数
+    - 呼出先: なし
+    - 呼出元: `_terms`
+    - 関連テスト: なし
+
+  - `_current_dihedral(x, i, j, k, m)`
+    - 引数: 座標、原子番号4つ
+    - 戻り値: 二面角[°]
+    - 目的: 現在の二面角を返す。内部補助関数
+    - 呼出先: なし
+    - 呼出元: `_terms`
+    - 関連テスト: なし
+
+  - `_terms(mol, x)`
+    - 引数: 分子、座標
+    - 戻り値: (距離の拘束, 反発, 平面性の拘束)
+    - 目的: 力場の項を作る。内部補助関数
+    - 呼出先: `_aromatic_rings`、`builder_backend.molecule.bond_length`、`_ideal_angle`、`_third_side`、`_current_dihedral`、`_end_distance`、`common_backend.elements.COVALENT_RADII`（定数）
+    - 呼出元: `clean`
+    - 関連テスト: なし
+
+  - `clean(mol)`
+    - 引数: 分子
+    - 戻り値: 新しい分子
+    - 目的: 座標を最小化して、結合長・結合角・平面性・重なりを整える
+    - 技術選定・例外: 結果が毎回同じになるように、乱数の種を固定する
+    - 呼出先: `_terms`
+    - 呼出元: なし
+    - 関連テスト: `tests/test_builder_geometry.py`
+
+- `session.py`
+
+  現在の分子と、戻る・進むの履歴。
+
+  - `_with_hydrogens(name, request, before, after)`
+    - 引数: 操作名、操作の辞書、操作の前後の分子
+    - 戻り値: 新しい分子
+    - 目的: 操作に関係する原子の水素を調整する。内部補助関数
+    - 呼出先: `builder_backend.hydrogens.delete`、`builder_backend.hydrogens.adjust`
+    - 呼出元: `BuilderSession.apply`
+    - 関連テスト: なし
+
+  - `BuilderSession(bond_tolerance=0.4, history_limit=100)`
+    - 引数: 結合の判定の許容幅、履歴の上限
+    - 戻り値: `molecule`(現在の分子)を持つオブジェクト
+    - 目的: 編集の状態を保持する
+    - 呼出先: `builder_backend.molecule.Molecule`
+    - 呼出元: `gui.builder_screen.BuilderPanel.__init__`
+    - 関連テスト: `tests/test_builder_backend.py`、`tests/test_builder_chemistry.py`、`tests/test_builder_geometry.py`
+    - `can_undo（プロパティ）`
+      - 戻り値: bool
+      - 目的: 戻れるか
+      - 呼出先: なし
+      - 呼出元: なし
+      - 関連テスト: `tests/test_builder_backend.py`
+    - `can_redo（プロパティ）`
+      - 戻り値: bool
+      - 目的: 進めるか
+      - 呼出先: なし
+      - 呼出元: なし
+      - 関連テスト: `tests/test_builder_backend.py`
+    - `_commit(new_molecule)`
+      - 引数: 新しい分子
+      - 戻り値: なし
+      - 目的: 変化があれば履歴に積んで差し替える。内部補助メソッド
+      - 呼出先: なし
+      - 呼出元: `BuilderSession.apply`、`BuilderSession.load`
+      - 関連テスト: なし
+    - `load(symbols, coords, charge=0, multiplicity=1)`
+      - 引数: 読み込んだ構造と条件
+      - 戻り値: なし
+      - 目的: 構造を置き換える(戻るで元に戻せる)
+      - 呼出先: `BuilderSession._commit`、`builder_backend.molecule.from_atoms`
+      - 呼出元: なし
+      - 関連テスト: `tests/test_builder_backend.py`、`tests/test_builder_chemistry.py`、`tests/test_builder_geometry.py`
+    - `set_charge_and_multiplicity(charge, multiplicity)`
+      - 引数: 電荷、多重度
+      - 戻り値: なし
+      - 目的: 現在の分子の条件を書き換える(履歴に残さない)
+      - 呼出先: なし
+      - 呼出元: なし
+      - 関連テスト: なし
+    - `measure(request)`
+      - 引数: `group`・`others` を持つ辞書
+      - 戻り値: (種類, 値)
+      - 目的: 選んだ原子の結合長・結合角・二面角を返す(構造は変えない)。選び方の誤りは ValueError
+      - 呼出先: `builder_backend.measure.measure`
+      - 呼出元: なし
+      - 関連テスト: `tests/test_builder_geometry.py`
+    - `undo()`
+      - 引数: なし
+      - 戻り値: なし
+      - 目的: 1段階戻る
+      - 呼出先: なし
+      - 呼出元: `BuilderSession.apply`
+      - 関連テスト: `tests/test_builder_backend.py`、`tests/test_builder_chemistry.py`、`tests/test_builder_geometry.py`
+    - `redo()`
+      - 引数: なし
+      - 戻り値: なし
+      - 目的: 1段階進む
+      - 呼出先: なし
+      - 呼出元: `BuilderSession.apply`
+      - 関連テスト: `tests/test_builder_backend.py`
+    - `apply(request)`
+      - 引数: 操作の辞書(`op` と引数)
+      - 戻り値: なし
+      - 目的: 画面から届いた操作を反映する(`autoHydrogen` が真なら水素も調整する)。誤りがあれば ValueError で、状態は変えない
+      - 呼出先: `BuilderSession.undo`、`BuilderSession.redo`、`_with_hydrogens`、`BuilderSession._commit`
+      - 呼出元: なし
+      - 関連テスト: `tests/test_builder_backend.py`、`tests/test_builder_chemistry.py`、`tests/test_builder_geometry.py`
+
 ### gui
 
 画面の層。ipywidgets・Colab の JavaScript 連携・3D 表示・SVG グラフを扱う。共通の画面部品（`parts`・`inputs`・`outputs`・`colab_widgets`・`energy_plot`・`plot_common`）は計算エンジンのパッケージを import せず、各画面（`pyscf_screen`・`uma_screen`）だけが自分の計算エンジンを呼び出す。ノートブックは、このパッケージの画面を呼び出す。
@@ -961,12 +1821,184 @@ GPU割り当てを消費しないよう、「ハードウェアアクセラレ�
 
   画面パッケージの識別用モジュール。公開関数は持たず、何も import しない（import しただけで ipywidgets が必要にならないようにするため）。
 
+- `builder_editor.js`
+
+  構造ビルダーのブラウザ側。`function qchemBuilder(viewer, config)` が、ボタン・周期表・切り替えの一覧・数値調整とラベルの入力欄・透明なcanvasを作り、クリック・ドラッグ・キー操作を当たり判定して、操作をコールバックに渡し、返った状態で描き直す。`builder_view.render_builder_view`(編集)と`render_structure_view`(表示専用)が読み込んで使う。
+
+- `builder_screen.py`
+
+  構造ビルダーの画面。ファイルの受取り、編集表示の描画、電荷・多重度、「①」への設定、ダウンロードを受け持つ。
+
+  - `render_structure_preview(structure)`
+    - 引数: 構造
+    - 戻り値: py3Dmolのview
+    - 目的: 「①」の構造表示を、ビルダーと同じ見た目で作る(結合は距離から推定する。原子ごとの電荷は表示しない)
+    - 呼出先: `common_backend.config_loader.load_yaml`、`builder_backend.molecule.from_atoms`、`gui.builder_view.render_structure_view`、`gui.builder_view.build_state`
+    - 呼出元: `gui.pyscf_screen.build_app`（コールバックとして登録）、`gui.uma_screen.build_app`（コールバックとして登録）
+    - 関連テスト: `tests/test_builder_screen.py`
+  - `ConditionSync(charge_input, mult_input, default_charge, default_multiplicity)`
+    - 引数: 電荷の入力欄、多重度の入力欄、それぞれの既定値
+    - 戻り値: `.inp`・構造ビルダーが指定した値を入力欄に反映するオブジェクト
+    - 目的: 「①」の電荷・多重度の反映を、PySCF版・UMA版で共通にする
+    - 呼出先: なし
+    - 呼出元: `gui.pyscf_screen.build_app`、`gui.uma_screen.build_app`
+    - 関連テスト: `tests/test_builder_screen.py`
+    - `_set(charge, multiplicity)`
+      - 引数: 電荷、多重度
+      - 戻り値: なし
+      - 目的: 入力欄に値を入れる。内部補助メソッド
+      - 呼出先: なし
+      - 呼出元: `ConditionSync.apply_built`、`ConditionSync.on_input_file`
+      - 関連テスト: なし
+    - `on_input_file(content, filename)`
+      - 引数: ファイルの中身、ファイル名
+      - 戻り値: なし
+      - 目的: 利用者がファイルを選んだときに呼ぶ。`.inp`は電荷・多重度を反映し、ほかのファイルは、直前の指定値が変わっていなければ既定値に戻す
+      - 呼出先: `common_backend.gamess_input.parse_gamess_input`、`ConditionSync._set`
+      - 呼出元: `gui.pyscf_screen.build_app`（コールバックとして登録）、`gui.uma_screen.build_app`（コールバックとして登録）
+      - 関連テスト: `tests/test_builder_screen.py`
+    - `apply_built(charge, multiplicity)`
+      - 引数: 電荷、多重度
+      - 戻り値: なし
+      - 目的: 構造ビルダーからの設定を反映する
+      - 呼出先: `ConditionSync._set`
+      - 呼出元: `gui.pyscf_screen.build_app`、`gui.uma_screen.build_app`
+      - 関連テスト: `tests/test_builder_screen.py`
+  - `BuilderPanel(on_apply)`
+    - 引数: 「初期構造として設定する」の処理 `on_apply(中身, ファイル名, 電荷, 多重度)`
+    - 戻り値: `widget` を公開する画面部品
+    - 目的: 開閉ボタンと、開いたときの中身を組み立てる
+    - 呼出先: `common_backend.config_loader.load_yaml`、`builder_backend.session.BuilderSession`、`gui.colab_widgets.register_callback`、`BuilderPanel._on_request`（コールバックとして登録）、`gui.parts.StructureFileInput`、`BuilderPanel._on_file_received`（コールバックとして登録）、`gui.parts.ChargeInput`、`gui.parts.MultiplicityInput`、`BuilderPanel._on_open_clicked`（コールバックとして登録）、`BuilderPanel._on_apply_clicked`（コールバックとして登録）、`BuilderPanel._on_download_clicked`（コールバックとして登録）
+    - 呼出元: `gui.pyscf_screen.build_app`、`gui.uma_screen.build_app`
+    - 関連テスト: `tests/test_builder_screen.py`
+    - `_on_open_clicked(_)`
+      - 引数: ボタン
+      - 戻り値: なし
+      - 目的: 開閉する(開くたびに表示を作り直す)
+      - 呼出先: `BuilderPanel._render`
+      - 呼出元: `BuilderPanel.__init__`（コールバックとして登録）
+      - 関連テスト: なし
+    - `_render()`
+      - 引数: なし
+      - 戻り値: なし
+      - 目的: 現在の分子で編集表示を作り直す。Colab以外では、表示だけを行う
+      - 呼出先: `gui.plot_common.render_single_structure`、`gui.builder_view.render_builder_view`、`gui.builder_view.build_state`、`common_backend.elements.ATOMIC_NUMBERS`（定数）
+      - 呼出元: `BuilderPanel._on_file_received`、`BuilderPanel._on_open_clicked`
+      - 関連テスト: `tests/test_builder_screen.py`
+    - `_say(text, error=False)`
+      - 引数: 文章、エラーかどうか
+      - 戻り値: なし
+      - 目的: 結果やエラーの理由を表示する
+      - 呼出先: なし
+      - 呼出元: `BuilderPanel._on_apply_clicked`、`BuilderPanel._on_download_clicked`、`BuilderPanel._on_file_received`、`BuilderPanel._on_request`
+      - 関連テスト: なし
+    - `_store_values()`
+      - 引数: なし
+      - 戻り値: なし
+      - 目的: 入力欄の電荷・多重度を分子に記録する
+      - 呼出先: なし
+      - 呼出元: `BuilderPanel._on_apply_clicked`、`BuilderPanel._on_download_clicked`、`BuilderPanel._on_file_received`、`BuilderPanel._on_request`
+      - 関連テスト: なし
+    - `_show_values()`
+      - 引数: なし
+      - 戻り値: なし
+      - 目的: 分子の電荷・多重度を入力欄に表示する(矛盾する多重度は直す)
+      - 呼出先: `builder_backend.molecule.matching_multiplicity`
+      - 呼出元: `BuilderPanel._on_file_received`、`BuilderPanel._on_request`
+      - 関連テスト: なし
+    - `_on_file_received(content, filename)`
+      - 引数: ファイルの中身とファイル名
+      - 戻り値: なし
+      - 目的: ファイルの構造を読み込んで表示する(`.inp` は電荷・多重度も使う)
+      - 呼出先: `gui.inputs.read_uploaded_structure`、`common_backend.gamess_input.parse_gamess_input`、`BuilderPanel._say`、`BuilderPanel._store_values`、`BuilderPanel._show_values`、`BuilderPanel._render`
+      - 呼出元: `BuilderPanel.__init__`（コールバックとして登録）
+      - 関連テスト: なし
+    - `_on_request(request)`
+      - 引数: 操作の辞書
+      - 戻り値: 状態の `IPython.display.JSON`
+      - 目的: JavaScriptから呼ばれ、操作を反映する(`measure` は、構造を変えずに選んだ原子の値を返す)
+      - 呼出先: `BuilderPanel._store_values`、`BuilderPanel._show_values`、`BuilderPanel._say`、`gui.builder_view.build_state`
+      - 呼出元: `BuilderPanel.__init__`（コールバックとして登録）
+      - 関連テスト: なし
+    - `_file_stem()`
+      - 引数: なし
+      - 戻り値: ファイル名(拡張子なし)
+      - 目的: 入力欄の名前を安全な形にする(空欄は既定の名前)
+      - 呼出先: `gui.outputs.sanitize_filename_stem`
+      - 呼出元: `BuilderPanel._on_apply_clicked`、`BuilderPanel._on_download_clicked`
+      - 関連テスト: なし
+    - `_xyz_text(mol)`
+      - 引数: 分子
+      - 戻り値: .xyzの文字列
+      - 目的: `.xyz` の内容を作る
+      - 呼出先: `common_backend.writer_xyz.xyz_string`、`common_backend.version.__version__`（定数）
+      - 呼出元: `BuilderPanel._on_apply_clicked`、`BuilderPanel._on_download_clicked`
+      - 関連テスト: なし
+    - `_inp_text(mol)`
+      - 引数: 分子
+      - 戻り値: .inpの文字列
+      - 目的: 電荷・多重度を検査して `.inp` の内容を作る
+      - 呼出先: `common_backend.io_reader.validate_charge_and_multiplicity`、`common_backend.io_reader.Structure`、`common_backend.gamess_input.format_gamess_input`、`common_backend.version.__version__`（定数）
+      - 呼出元: `BuilderPanel._on_download_clicked`
+      - 関連テスト: なし
+    - `_on_apply_clicked(_)`
+      - 引数: ボタン
+      - 戻り値: なし
+      - 目的: 構造と条件を `on_apply` に渡す
+      - 呼出先: `BuilderPanel._store_values`、`BuilderPanel._say`、`BuilderPanel._xyz_text`、`BuilderPanel._file_stem`
+      - 呼出元: `BuilderPanel.__init__`（コールバックとして登録）
+      - 関連テスト: なし
+    - `_on_download_clicked(_)`
+      - 引数: ボタン
+      - 戻り値: なし
+      - 目的: 選んだ形式のファイルをダウンロードする(Colab以外ではパスを表示する)
+      - 呼出先: `BuilderPanel._store_values`、`BuilderPanel._say`、`BuilderPanel._inp_text`、`BuilderPanel._xyz_text`、`common_backend.io_reader.StructureError`（例外の捕捉）、`BuilderPanel._file_stem`
+      - 呼出元: `BuilderPanel.__init__`（コールバックとして登録）
+      - 関連テスト: なし
+
+- `builder_view.py`
+
+  構造ビルダーの編集表示を作る。
+
+  - `build_state(mol, can_undo=False, can_redo=False, error="", measure=None)`
+    - 引数: 分子、戻る・進むの可否、エラー文、数値調整の(種類, 値)
+    - 戻り値: 原子・結合などの辞書
+    - 目的: JavaScriptに渡す状態を作る
+    - 呼出先: `gui.plot_common.base_sphere_radius`
+    - 呼出元: `gui.builder_screen.BuilderPanel._on_request`、`gui.builder_screen.BuilderPanel._render`、`gui.builder_screen.render_structure_preview`
+    - 関連テスト: `tests/test_builder_screen.py`
+
+  - `render_builder_view(state, callback_name, element_symbols, default_element, auto_hydrogen=False, descriptions=None, show_symbols=True, width=500, height=400)`
+    - 引数: 状態、コールバック名、周期表の元素記号、最初の元素、水素の自動追加の初期値、ボタンとモードの説明、元素記号の表示の初期値、大きさ
+    - 戻り値: py3Dmolのview
+    - 目的: `builder_editor.js` を追記した表示を作る
+    - 技術選定・例外: コールバック名が英数字とアンダースコア以外なら ValueError
+    - 呼出先: `_view`、`gui.colab_widgets.check_safe_id`
+    - 呼出元: `gui.builder_screen.BuilderPanel._render`
+    - 関連テスト: `tests/test_builder_screen.py`
+
+  - `render_structure_view(state, width=500, height=400)`
+    - 引数: 状態、大きさ
+    - 戻り値: py3Dmolのview
+    - 目的: ビルダーと同じ見た目の表示専用viewを作る(元素記号と結合次数を表示。原子ごとの電荷は表示しない)
+    - 呼出先: `_view`
+    - 呼出元: `gui.builder_screen.render_structure_preview`
+    - 関連テスト: なし
+
+  - `_view(config, width, height)`
+    - 引数: 設定の辞書、大きさ
+    - 戻り値: py3Dmolのview
+    - 目的: `builder_editor.js` を追記したviewを作る。内部補助関数
+    - 呼出先: なし
+    - 呼出元: `render_builder_view`、`render_structure_view`
+    - 関連テスト: `tests/test_plot_common.py`
+
 - `colab_widgets.py`
 
   Colab の JavaScript と Python コールバックを接続する部品。ipywidgets の表示差異を回避するため、ドラッグ＆ドロップ領域を外部 JavaScript ライブラリなしで生成する。クリックできるエネルギーグラフは `energy_plot.py` が担当する。
 
   - `ALLOWED_STRUCTURE_EXTENSIONS`
-    - 目的: ドロップ・選択を受け付ける構造ファイルの拡張子（`.xyz`・`.com`・`.gjf`・`.pdb`）
+    - 目的: ドロップ・選択を受け付ける構造ファイルの拡張子（`.xyz`・`.com`・`.gjf`・`.pdb`・`.inp`）
     - 呼出先: なし
     - 呼出元: `build_drop_zone_html`（定数）、`parse_dropped_payload`（定数）
     - 関連テスト: なし
@@ -990,7 +2022,7 @@ GPU割り当てを消費しないよう、「ハードウェアアクセラレ�
     - 戻り値: Colab では一意なコールバック名、それ以外は `None`
     - 目的: `google.colab.output.register_callback` を安全に隠蔽する
     - 呼出先: なし
-    - 呼出元: `gui.parts.EnergyStructureViewer.__init__`、`gui.parts.StructureFileInput.__init__`
+    - 呼出元: `gui.builder_screen.BuilderPanel.__init__`、`gui.parts.EnergyStructureViewer.__init__`、`gui.parts.StructureFileInput.__init__`
     - 関連テスト: なし
 
   - `check_safe_id(value: str, label: str) -> str`
@@ -998,7 +2030,7 @@ GPU割り当てを消費しないよう、「ハードウェアアクセラレ�
     - 戻り値: 検証済みの識別子
     - 目的: JavaScript に埋め込む識別子を英数字とアンダースコアに限定し、注入を防ぐ
     - 呼出先: なし
-    - 呼出元: `build_drop_zone_html`、`gui.energy_plot.build_energy_plot_html`、`gui.plot_common.make_atoms_selectable`
+    - 呼出元: `gui.builder_view.render_builder_view`、`build_drop_zone_html`、`gui.energy_plot.build_energy_plot_html`、`gui.plot_common.make_atoms_selectable`
     - 関連テスト: `tests/test_colab_widgets.py`、`tests/test_energy_plot.py`
 
   - `parse_dropped_payload(payload: dict, allowed_extensions = ALLOWED_STRUCTURE_EXTENSIONS, max_bytes: int = MAX_DROPPED_FILE_BYTES) -> tuple[str, bytes]`
@@ -1072,7 +2104,7 @@ GPU割り当てを消費しないよう、「ハードウェアアクセラレ�
     - 戻り値: 読み込んだ構造
     - 目的: 拡張子つきの一時ファイルへ書き出して読み込み、一時ファイルを削除する。原子間距離や電荷・多重度の検証はしない（受け取った構造の自動表示に使う）
     - 呼出先: `common_backend.io_reader.read_structure`
-    - 呼出元: `load_uploaded_structure`、`gui.parts.StructureFileInput._update_preview`
+    - 呼出元: `gui.builder_screen.BuilderPanel._on_file_received`、`load_uploaded_structure`、`gui.parts.StructureFileInput._update_preview`
     - 関連テスト: `tests/test_gui_input.py`
 
   - `describe_structure(structure: Structure, filename: str) -> str`
@@ -1102,7 +2134,7 @@ GPU割り当てを消費しないよう、「ハードウェアアクセラレ�
     - 戻り値: 表示用の符号つき文字列（正の値だけ `+1` の形。0 は `0`、負の値は `-1`）
     - 目的: 電荷の入力欄の表示を `+1` の形にそろえる
     - 呼出先: なし
-    - 呼出元: `gui.parts.ChargeInput.__init__`、`gui.parts.ChargeInput._on_text_changed`、`gui.parts.ChargeInput._step`
+    - 呼出元: `gui.parts.ChargeInput.__init__`、`gui.parts.ChargeInput._on_text_changed`、`gui.parts.ChargeInput._step`、`gui.parts.ChargeInput.set_value`
     - 関連テスト: `tests/test_gui_input.py`
 
   - `parse_charge(text: str) -> int`
@@ -1122,7 +2154,7 @@ GPU割り当てを消費しないよう、「ハードウェアアクセラレ�
     - 戻り値: 禁止文字を除いた名前、空なら `result`
     - 目的: ダウンロード名を安全にする
     - 呼出先: なし
-    - 呼出元: `gui.parts.DownloadPanel.show`
+    - 呼出元: `gui.builder_screen.BuilderPanel._file_stem`、`gui.parts.DownloadPanel.show`
     - 関連テスト: `tests/test_gui_output.py`
 
   - `default_download_stem(input_filename: str) -> str`
@@ -1159,13 +2191,20 @@ GPU割り当てを消費しないよう、「ハードウェアアクセラレ�
     - 目的: 電荷を `+1` の形で表示するテキスト入力欄を PySCF 版・UMA 版で共通にする。Enter／欄外クリックで値を整え、読み取れない入力は直前の値へ戻してメッセージを出す
     - 技術選定: 数値ウィジェット（IntText）では正の値に `+` を付けて表示できないため、Text と関数（`gui.inputs.format_charge`, `parse_charge`）を組み合わせる
     - 呼出先: `gui.inputs.format_charge`、`ChargeInput._on_text_changed`（コールバックとして登録）、`ChargeInput._step`
-    - 呼出元: `gui.pyscf_screen.build_app`、`gui.uma_screen.build_app`
-    - 関連テスト: `tests/test_gui_parts.py`
+    - 呼出元: `gui.builder_screen.BuilderPanel.__init__`、`gui.pyscf_screen.build_app`、`gui.uma_screen.build_app`
+    - 関連テスト: `tests/test_builder_screen.py`、`tests/test_gui_parts.py`
     - `value`（プロパティ）
       - 戻り値: 現在の電荷（整数）
       - 目的: 入力欄で読み取れた最後の値を返す。読み取れない入力があっても、直前の有効な値のままになる
       - 呼出先: なし
       - 呼出元: `gui.pyscf_screen.build_app`（属性として参照）、`gui.uma_screen.build_app`（属性として参照）
+      - 関連テスト: なし
+    - `set_value(value)`
+      - 引数: 電荷
+      - 戻り値: なし
+      - 目的: 電荷をプログラムから指定する
+      - 呼出先: `gui.inputs.format_charge`
+      - 呼出元: なし
       - 関連テスト: なし
     - `_on_text_changed(change: dict) -> None`
       - 引数: ipywidgets の値変更通知
@@ -1187,8 +2226,8 @@ GPU割り当てを消費しないよう、「ハードウェアアクセラレ�
     - 戻り値: `widget`（整数の入力欄 IntText）と `value`（現在の多重度の整数）を公開する部品
     - 目的: 電荷の入力欄と同じ幅・説明欄の幅にそろえ、PySCF 版・UMA 版で同じ見た目にする。値の範囲や電子数との整合は、この部品ではなく計算前の検証（`gui.inputs.load_uploaded_structure`）で確認する
     - 呼出先: なし
-    - 呼出元: `gui.pyscf_screen.build_app`、`gui.uma_screen.build_app`
-    - 関連テスト: `tests/test_gui_parts.py`
+    - 呼出元: `gui.builder_screen.BuilderPanel.__init__`、`gui.pyscf_screen.build_app`、`gui.uma_screen.build_app`
+    - 関連テスト: `tests/test_builder_screen.py`、`tests/test_gui_parts.py`
     - `value`（プロパティ）
       - 戻り値: 現在のスピン多重度（整数）
       - 目的: 入力欄（`IntText`）の値を整数で返す
@@ -1196,26 +2235,40 @@ GPU割り当てを消費しないよう、「ハードウェアアクセラレ�
       - 呼出元: `gui.pyscf_screen.build_app`（属性として参照）、`gui.uma_screen.build_app`（属性として参照）
       - 関連テスト: なし
 
-  - `StructureFileInput(callback_prefix: str = "qchem_drop")`
-    - 引数: Colab コールバック名接頭辞
+  - `StructureFileInput(callback_prefix: str = "qchem_drop", show_preview: bool = True, on_received=None, structure_renderer=None)`
+    - 引数: Colab コールバック名接頭辞、受け取った構造を表示するか、利用者がファイルを選ぶたびに呼ぶ関数 `on_received(中身, ファイル名)`、3D表示を作る関数 `structure_renderer(構造)`(省略時は ball and stick)
     - 戻り値: `widgets` 属性に、Colab ではドロップ領域・状態表示・説明・構造の表示欄を、それ以外ではファイル選択ボタン（`upload`）・説明・構造の表示欄を並べる入力部品
     - 目的: ドラッグ＆ドロップ（枠をクリックしても選べる）と通常のファイル選択を統一する
     - 技術選定: Colab では `gui.colab_widgets`、それ以外では標準 FileUpload をフォールバックにする。Colab では、枠をクリックしても選べるため、枠の下のファイル選択ボタンは置かない
     - 呼出先: `gui.colab_widgets.register_callback`、`StructureFileInput._on_file_dropped`（コールバックとして登録）、`gui.colab_widgets.build_drop_zone_html`、`StructureFileInput._on_upload_changed`（コールバックとして登録）
-    - 呼出元: `gui.pyscf_screen.build_app`、`gui.uma_screen.build_app`
+    - 呼出元: `gui.builder_screen.BuilderPanel.__init__`、`gui.pyscf_screen.build_app`、`gui.uma_screen.build_app`
     - 関連テスト: `tests/test_gui_parts.py`
+    - `set_file(content, filename)`
+      - 引数: ファイルの中身、ファイル名
+      - 戻り値: なし
+      - 目的: プログラムから入力ファイルを指定する(`on_received` は呼ばない)
+      - 呼出先: `StructureFileInput._update_preview`
+      - 呼出元: `gui.pyscf_screen.build_app`、`gui.uma_screen.build_app`
+      - 関連テスト: なし
+    - `_notify_received()`
+      - 引数: なし
+      - 戻り値: なし
+      - 目的: 利用者がファイルを選んだ後に、表示と `on_received` の呼び出しを行う
+      - 呼出先: `StructureFileInput._update_preview`、`StructureFileInput.read`
+      - 呼出元: `StructureFileInput._on_file_dropped`、`StructureFileInput._on_upload_changed`
+      - 関連テスト: なし
     - `_on_file_dropped(payload: dict) -> None`
       - 引数: Colab の JavaScript から渡されるペイロード（ファイル名と Base64 本文）
       - 戻り値: なし（Colab のコールバックとして、受取結果を返す）
-      - 目的: ドロップされたファイルを検証して最新の入力として記録し、構造の表示を更新する。検証に失敗したときは、理由を表示して、記録を無効にする
-      - 呼出先: `gui.colab_widgets.parse_dropped_payload`、`StructureFileInput._clear_preview`、`StructureFileInput._update_preview`
+      - 目的: ドロップされたファイルを検証して最新の入力として記録し、`_notify_received` を呼ぶ。検証に失敗したときは、理由を表示して、記録を無効にする
+      - 呼出先: `gui.colab_widgets.parse_dropped_payload`、`StructureFileInput._clear_preview`、`StructureFileInput._notify_received`
       - 呼出元: `StructureFileInput.__init__`（コールバックとして登録）
       - 関連テスト: なし
     - `_on_upload_changed(change: dict) -> None`
       - 引数: ipywidgets の値変更通知
       - 戻り値: なし
       - 目的: ボタンで選び直されたファイルを最新の入力とし、前のドロップ入力を無効にして、入力方法間の優先順位（最後に受け取ったものを使う）を保つ。構造の表示も更新する
-      - 呼出先: `StructureFileInput._update_preview`、`StructureFileInput._clear_preview`
+      - 呼出先: `StructureFileInput._notify_received`、`StructureFileInput._clear_preview`
       - 呼出元: `StructureFileInput.__init__`（コールバックとして登録）
       - 関連テスト: なし
     - `_clear_preview() -> None`
@@ -1230,14 +2283,14 @@ GPU割り当てを消費しないよう、「ハードウェアアクセラレ�
       - 戻り値: なし
       - 目的: 受け取った構造ファイルを（計算前の検証はせずに）読み込み、概要（原子数・組成）と 3D 表示を `preview_output`（`widgets` の最後）に出す。読み込めないときは理由を表示し、ファイルの受取り自体は妨げない
       - 呼出先: `StructureFileInput.read`、`gui.inputs.read_uploaded_structure`、`gui.inputs.describe_structure`、`gui.plot_common.render_single_structure`、`common_backend.io_reader.StructureError`（例外の捕捉）
-      - 呼出元: `StructureFileInput._on_file_dropped`、`StructureFileInput._on_upload_changed`
+      - 呼出元: `StructureFileInput._notify_received`、`StructureFileInput.set_file`
       - 関連テスト: なし
     - `read() -> tuple[bytes, str]`
       - 引数: なし
       - 戻り値: 最後に選択された構造ファイルの内容と名前
       - 目的: 計算パイプラインに入力を渡す
       - 呼出先: `gui.inputs.extract_uploaded_file`
-      - 呼出元: `StructureFileInput._update_preview`、`gui.pyscf_screen.build_app`、`gui.uma_screen.build_app`
+      - 呼出元: `StructureFileInput._notify_received`、`StructureFileInput._update_preview`、`gui.pyscf_screen.build_app`、`gui.uma_screen.build_app`
       - 関連テスト: なし
 
   - `default_step_label(step_index: int, relative_energy_kcal: float, result) -> str`
@@ -1375,6 +2428,14 @@ GPU割り当てを消費しないよう、「ハードウェアアクセラレ�
 
   py3Dmol による、計算エンジン非依存の可視化部品（構造・振動アニメーション・原子電荷の色分け）と、原子電荷の HTML の表。引数は、PySCF の Mole などではなく、元素記号・座標・電荷のプレーンな値に限る。エネルギー収束グラフは `gui.energy_plot.build_energy_plot_html` が自前の SVG で描く。原子電荷の関数は、PySCF の Mole などに依存しない。構造表示では、原子をクリックして選択する JavaScript を追加できる（`make_atoms_selectable`）。
 
+  - `base_sphere_radius(symbol)`
+    - 引数: 元素記号
+    - 戻り値: 球の半径[Å]
+    - 目的: 標準の表示の球の大きさを返す(構造ビルダーの当たり判定に使う)
+    - 呼出先: なし
+    - 呼出元: `gui.builder_view.build_state`
+    - 関連テスト: なし
+
   - `make_atoms_selectable(view, callback_name: str) -> py3Dmol.view`
     - 引数: 構造（`addModel`）を追加し終えた py3Dmol のビュー、選択を渡す Colab コールバックの登録名
     - 戻り値: 同じビュー
@@ -1389,7 +2450,7 @@ GPU割り当てを消費しないよう、「ハードウェアアクセラレ�
     - 戻り値: 1 構造の 3D ビュー
     - 目的: 選択した最適化ステップを表示する。`atom_callback_name` を指定すると、原子をクリックして選択できる
     - 呼出先: `make_atoms_selectable`
-    - 呼出元: `gui.parts.EnergyStructureViewer._show_structure_at_step`、`gui.parts.StructureFileInput._update_preview`
+    - 呼出元: `gui.builder_screen.BuilderPanel._render`、`gui.parts.EnergyStructureViewer._show_structure_at_step`、`gui.parts.StructureFileInput._update_preview`
     - 関連テスト: `tests/test_gui_parts.py`、`tests/test_plot_common.py`
 
   - `render_vibration(symbols, final_coords, frequencies_cm1, normal_modes, mode_index: int = 0, amplitude: float = 0.6, n_frames: int = 20, width: int = 500, height: int = 400) -> tuple[py3Dmol.view, str]`
@@ -1449,9 +2510,9 @@ GPU割り当てを消費しないよう、「ハードウェアアクセラレ�
   - `build_app() -> ipywidgets.VBox`
     - 引数: なし
     - 戻り値: 完成した PySCF GUI
-    - 目的: YAML 設定から画面を構成し、実行ボタンで `pyscf_backend.pipeline.run_calculation` を呼び、結果を可視化・ダウンロードへ接続する。実行ボタンは、計算中は無効化して二重実行を防ぐ。計算の開始時に、前回の結果の表示（グラフ・振動アニメーション・分子軌道・原子電荷・ダウンロード）をすべて消す
+    - 目的: YAML 設定から画面を構成し(「①」の直前に構造ビルダーを置く。`.inp` と構造ビルダーの電荷・多重度は入力欄に反映する)、実行ボタンで `pyscf_backend.pipeline.run_calculation` を呼び、結果を可視化・ダウンロードへ接続する。実行ボタンは、計算中は無効化して二重実行を防ぐ。計算の開始時に、前回の結果の表示（グラフ・振動アニメーション・分子軌道・原子電荷・ダウンロード）をすべて消す
     - 技術選定: GUI は薄いエントリーポイントに留め、再利用可能な画面部品・計算部品を分離する
-    - 呼出先: `common_backend.config_loader.load_yaml`、`common_backend.version.__version__`（定数）、`gui.parts.StructureFileInput`、`gui.parts.dropdown_from_list`、`gui.parts.ChargeInput`、`gui.parts.MultiplicityInput`、`gui.parts.EnergyStructureViewer`、`gui.parts.VibrationViewer`、`gui.parts.DownloadPanel`、`gui.parts.EnergyStructureViewer.reset`、`gui.parts.VibrationViewer.reset`、`gui.parts.DownloadPanel.reset`、`pyscf_backend.analysis_pyscf.orbital_choices`、`pyscf_backend.visualizer_pyscf.render_orbital`、`gui.plot_common.render_charges`、`pyscf_backend.analysis_pyscf.compute_mulliken_charges`、`gui.plot_common.atomic_charges_table_html`、`gui.parts.ChargeInput.value`（属性として参照）、`gui.parts.MultiplicityInput.value`（属性として参照）、`gui.parts.StructureFileInput.read`、`gui.inputs.load_uploaded_structure`、`pyscf_backend.pipeline.CalculationSettings`、`pyscf_backend.pipeline.run_calculation`、`gui.parts.EnergyStructureViewer.show`、`gui.parts.VibrationViewer.setup`、`gui.parts.DownloadPanel.show`、`gui.outputs.xyz_download_items`、`gui.outputs.default_download_stem`、`common_backend.io_reader.StructureError`（例外の捕捉）、`pyscf_backend.engine.SCFConvergenceError`（例外の捕捉）
+    - 呼出先: `common_backend.config_loader.load_yaml`、`common_backend.version.__version__`（定数）、`gui.parts.ChargeInput`、`gui.parts.MultiplicityInput`、`gui.builder_screen.ConditionSync`、`gui.parts.StructureFileInput`、`gui.builder_screen.ConditionSync.on_input_file`（コールバックとして登録）、`gui.builder_screen.render_structure_preview`（コールバックとして登録）、`gui.parts.StructureFileInput.set_file`、`gui.builder_screen.ConditionSync.apply_built`、`gui.builder_screen.BuilderPanel`、`gui.parts.dropdown_from_list`、`gui.parts.EnergyStructureViewer`、`gui.parts.VibrationViewer`、`gui.parts.DownloadPanel`、`gui.parts.EnergyStructureViewer.reset`、`gui.parts.VibrationViewer.reset`、`gui.parts.DownloadPanel.reset`、`pyscf_backend.analysis_pyscf.orbital_choices`、`pyscf_backend.visualizer_pyscf.render_orbital`、`gui.plot_common.render_charges`、`pyscf_backend.analysis_pyscf.compute_mulliken_charges`、`gui.plot_common.atomic_charges_table_html`、`gui.parts.ChargeInput.value`（属性として参照）、`gui.parts.MultiplicityInput.value`（属性として参照）、`gui.parts.StructureFileInput.read`、`gui.inputs.load_uploaded_structure`、`pyscf_backend.pipeline.CalculationSettings`、`pyscf_backend.pipeline.run_calculation`、`gui.parts.EnergyStructureViewer.show`、`gui.parts.VibrationViewer.setup`、`gui.parts.DownloadPanel.show`、`gui.outputs.xyz_download_items`、`gui.outputs.default_download_stem`、`common_backend.io_reader.StructureError`（例外の捕捉）、`pyscf_backend.engine.SCFConvergenceError`（例外の捕捉）
     - 呼出元: `ColabApp.ipynb`
     - 関連テスト: なし
 
@@ -1464,7 +2525,7 @@ GPU割り当てを消費しないよう、「ハードウェアアクセラレ�
     - 戻り値: 完成した UMA GUI
     - 目的: 実行ボタンで `uma_backend.uma_pipeline.run_calculation` を呼び、結果を可視化・ダウンロードへ接続する。実行ボタンは、計算中は無効化して二重実行を防ぐ。計算の開始時に、前回の結果の表示（グラフ・振動アニメーション・ダウンロード）をすべて消す
     - 技術選定: トークンは GUI で保持せず環境変数だけから読むため、ノートブック保存時の漏えいを避ける
-    - 呼出先: `common_backend.config_loader.load_yaml`、`common_backend.version.__version__`（定数）、`gui.parts.StructureFileInput`、`gui.parts.dropdown_from_list`、`gui.parts.ChargeInput`、`gui.parts.MultiplicityInput`、`gui.parts.EnergyStructureViewer`、`gui.parts.VibrationViewer`、`gui.parts.DownloadPanel`、`gui.parts.EnergyStructureViewer.reset`、`gui.parts.VibrationViewer.reset`、`gui.parts.DownloadPanel.reset`、`gui.parts.ChargeInput.value`（属性として参照）、`gui.parts.MultiplicityInput.value`（属性として参照）、`gui.parts.StructureFileInput.read`、`gui.inputs.load_uploaded_structure`、`uma_backend.uma_pipeline.CalculationSettings`、`uma_backend.uma_pipeline.run_calculation`、`gui.parts.EnergyStructureViewer.show`、`gui.parts.VibrationViewer.setup`、`gui.parts.DownloadPanel.show`、`gui.outputs.xyz_download_items`、`gui.outputs.default_download_stem`、`common_backend.io_reader.StructureError`（例外の捕捉）、`uma_backend.uma_hf.UmaSetupError`（例外の捕捉）
+    - 呼出先: `common_backend.config_loader.load_yaml`、`common_backend.version.__version__`（定数）、`gui.parts.ChargeInput`、`gui.parts.MultiplicityInput`、`gui.builder_screen.ConditionSync`、`gui.parts.StructureFileInput`、`gui.builder_screen.ConditionSync.on_input_file`（コールバックとして登録）、`gui.builder_screen.render_structure_preview`（コールバックとして登録）、`gui.parts.StructureFileInput.set_file`、`gui.builder_screen.ConditionSync.apply_built`、`gui.builder_screen.BuilderPanel`、`gui.parts.dropdown_from_list`、`gui.parts.EnergyStructureViewer`、`gui.parts.VibrationViewer`、`gui.parts.DownloadPanel`、`gui.parts.EnergyStructureViewer.reset`、`gui.parts.VibrationViewer.reset`、`gui.parts.DownloadPanel.reset`、`gui.parts.ChargeInput.value`（属性として参照）、`gui.parts.MultiplicityInput.value`（属性として参照）、`gui.parts.StructureFileInput.read`、`gui.inputs.load_uploaded_structure`、`uma_backend.uma_pipeline.CalculationSettings`、`uma_backend.uma_pipeline.run_calculation`、`gui.parts.EnergyStructureViewer.show`、`gui.parts.VibrationViewer.setup`、`gui.parts.DownloadPanel.show`、`gui.outputs.xyz_download_items`、`gui.outputs.default_download_stem`、`common_backend.io_reader.StructureError`（例外の捕捉）、`uma_backend.uma_hf.UmaSetupError`（例外の捕捉）
     - 呼出元: `ColabApp_UMA.ipynb`
     - 関連テスト: なし
 
@@ -1991,6 +3052,10 @@ YAML に選択肢と既定値を置き、既存パイプライン内の手法・
 
   HF/DFT の計算エンジン種別と交換相関汎関数を定義する。`pyscf_backend.engine.build_scf` が参照する。
 
+- `builder.yaml`
+
+  構造ビルダーの既定の元素、水素の自動追加・元素記号の表示の初期値(オン)、ボタンとモードごとの機能名と説明(`descriptions`)、結合の判定の許容幅、ダウンロード名、`.inp` の RUNTYP と `$CONTRL` 以外のグループを定義する。
+
 - `purposes.yaml`
 
   PySCF GUI の計算目的と、最適化・振動数解析の可否を定義する。
@@ -2038,7 +3103,7 @@ YAML に選択肢と既定値を置き、既存パイプライン内の手法・
 
 - `fake_gui_env.py`
 
-	`fake_gui_env(colab: bool = True)`、`_build_ipywidgets`、`_build_ipython_display`、`_Env` は、`test_gui_parts.py` で `gui.parts` をブラウザや Colab 接続なしで検証するための代用品（`qchem_colab_app.gui.parts` などを読み込み直す際、`sys.modules` だけでなく、親パッケージの属性も消す）（Text・IntText・Button・Dropdown などの代用ウィジェットを含む）を提供する。
+	`fake_gui_env(colab: bool = True)`、`_build_ipywidgets`、`_build_ipython_display`、`_Env` は、`test_gui_parts.py`・`test_builder_screen.py` で画面部品をブラウザや Colab 接続なしで検証するための代用品（`qchem_colab_app.gui.parts` などを読み込み直す際、`sys.modules` だけでなく、親パッケージの属性も消す）（Text・IntText・Button・Dropdown などの代用ウィジェットを含む）を提供する。
 
 - `real_molecules.py`
 
@@ -2051,6 +3116,26 @@ YAML に選択肢と既定値を置き、既存パイプライン内の手法・
 - `test_analysis_pyscf.py`
 
 	対象: `pyscf_backend.analysis_pyscf.valence_space_size`, `orbital_choices`, `compute_mulliken_charges`。実物の PySCF で、水・メチルラジカル・酸素（三重項）・エタノール陽イオン・ベンゼンの SCF を実際に計算して（`real_molecules.py`、どれも 1 秒未満）、価電子殻・内殻の軌道数の数え上げ、閉殻の HOMO/LUMO 表示名と縮退（ベンゼンの 2 重に縮退した HOMO・LUMO）、開殻（UHF の α・β の 2 行配列、2 つの配列の組、ROHF）の SOMO 表示名と既定の軌道、エネルギー（eV）の併記と換算、リストの並び順（エネルギーの低い軌道が下）、軌道数の上限、元素と電荷の対応（Mulliken 電荷の和が全電荷に一致すること）を検証する。軌道エネルギーの値を指定したいテストは、実物の SCF の結果を複製して、軌道エネルギーだけを書き換える。実際には起こらない軌道の数の確認は、計算していない実物の RHF に、仮の軌道の占有数・エネルギーを入れる。元素記号の表記ゆれは、PySCF が正規化するため実物では現れないので、実物の Mole の `atom_pure_symbol` だけを差し替える。エネルギーの換算は`common_backend.energy.HARTREE_TO_EV`を使い、`analysis_pyscf`が自前の定数を持たないことも検証する。PySCF が入っていない環境では、すべてスキップする。
+
+- `test_builder_backend.py`
+
+	対象: `builder_backend`(結合の判定、多重度の整合、編集操作、戻る・進むの履歴、操作の辞書の検査)。
+
+- `test_builder_chemistry.py`
+
+	対象: `builder_backend.valence`・`builder_backend.hydrogens`(電荷を持つ原子の原子価、結合次数と形式電荷の推定、水素の数と向き、削除、電荷の操作)。
+
+- `test_builder_geometry.py`
+
+	対象: `builder_backend.rings`・`measure`・`cleanup`・`editing.swap_labels`・`editing.relabel`、`config/builder.yaml`の説明文が全ボタン・モードを網羅していること(各環の形、水素との置換、縮環の成否、数値調整と選び方の規則、整理後の結合長・平面性・配座の保持、ラベルの入れ替え)。
+
+- `test_builder_screen.py`
+
+	対象: `gui.builder_screen`・`gui.builder_view`(ファイル読込、操作の反映、「①」への設定、ダウンロード、JavaScriptの構文)。ブラウザ上のクリック・ドラッグは対象外で、Colab実機で確認する。
+
+- `test_gamess_input.py`
+
+	対象: `common_backend.gamess_input`(書き出しと読み込みの往復、列の位置と行の長さ、基底関数の書き方、エラー)。
 
 - `test_colab_widgets.py`
 

@@ -28,7 +28,7 @@ import re
 import sys
 
 PKG = "qchem_colab_app"
-PACKAGES = ("common_backend", "gui", "pyscf_backend", "uma_backend")
+PACKAGES = ("common_backend", "builder_backend", "gui", "pyscf_backend", "uma_backend")
 NOTEBOOKS = ("ColabApp.ipynb", "ColabApp_UMA.ipynb")
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
 EXTRA_DOCUMENTED_CONSTANTS = {"OrbitalChoices"}

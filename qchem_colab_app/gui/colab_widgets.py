@@ -33,7 +33,7 @@ import os
 import re
 import uuid
 
-ALLOWED_STRUCTURE_EXTENSIONS = (".xyz", ".com", ".gjf", ".pdb")
+ALLOWED_STRUCTURE_EXTENSIONS = (".xyz", ".com", ".gjf", ".pdb", ".inp")
 MAX_DROPPED_FILE_BYTES = 5 * 1024 * 1024  # 5 MB(構造ファイルとしては十分大きい)
 
 _SAFE_ID_PATTERN = re.compile(r"^[A-Za-z0-9_]+$")

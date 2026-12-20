@@ -96,6 +96,11 @@ class ChargeInput:
     def value(self):
         return self._value
 
+    def set_value(self, value):
+        """電荷を、プログラムから指定する。"""
+        self.message.value = ""
+        self.text.value = inputs.format_charge(int(value))
+
     def _on_text_changed(self, change):
         if change["name"] != "value" or self._updating:
             return
@@ -155,9 +160,17 @@ class StructureFileInput:
     ファイルを受け取ると(ドロップ・枠のクリック・ボタンのいずれでも)、その構造を、すぐ下の表示欄に自動で表示する
     (原子数・組成の概要と、3D表示)。読み込めない場合は、その理由を表示する(計算の前に、
     構造ファイルの内容を目で確認できるようにするため)。
+
+    show_preview=False にすると、表示欄への自動表示をしない(別の表示欄を持つ部品が使う)。
+    on_received(中身[bytes], ファイル名) は、利用者がファイルを選ぶたびに呼ぶ(set_file() では呼ばない)。
+    structure_renderer(構造) を指定すると、3D表示をその関数で作る(指定しなければ、ball and stick)。
     """
 
-    def __init__(self, callback_prefix="qchem_drop"):
+    def __init__(self, callback_prefix="qchem_drop", show_preview=True, on_received=None,
+                 structure_renderer=None):
+        self._structure_renderer = structure_renderer
+        self._show_preview = show_preview
+        self._on_received = on_received
         self._dropped_file = None
         self._status = widgets.HTML(
             "<span style='color:#666'>ファイルはまだ選択されていません。</span>")
@@ -174,8 +187,8 @@ class StructureFileInput:
         # ファイル選択ボタン。画面に置くのは、Colab以外の環境だけ(Colabでは、ドロップ領域をクリックしても
         # 選べるため、置かない)。Colabでも、値の取り出し(read)の仕組みを共通にするため、部品自体は作っておく。
         self.upload = widgets.FileUpload(
-            accept=".xyz,.com,.gjf,.pdb", multiple=False,
-            description="構造ファイル(.xyz/.com/.gjf/.pdb)",
+            accept=".xyz,.com,.gjf,.pdb,.inp", multiple=False,
+            description="構造ファイル(.xyz/.com/.gjf/.pdb/.inp)",
             layout=widgets.Layout(width="320px"),
         )
         self.upload.observe(self._on_upload_changed, names="value")
@@ -187,7 +200,7 @@ class StructureFileInput:
             hint_text = "ボタンをクリックして構造ファイルを選択してください。"
         hint = widgets.HTML(
             f"<p style='color:#666'>{hint_text}"
-            "対応形式: .xyz, .com, .gjf, .pdb(.mol/.sdfは現時点では未対応です)</p>"
+            "対応形式: .xyz, .com, .gjf, .pdb, .inp(.mol/.sdfは現時点では未対応です)</p>"
         )
 
         self.preview_output = widgets.Output()   # 受け取った構造の表示欄
@@ -212,7 +225,7 @@ class StructureFileInput:
                 f"{html.escape(str(e))}</span>")
             self._clear_preview()
             return JSON({"ok": True})
-        self._update_preview()
+        self._notify_received()
         return JSON({"ok": True})
 
     def _on_upload_changed(self, change):
@@ -221,9 +234,25 @@ class StructureFileInput:
             self._dropped_file = None
             self._status.value = (
                 "<span style='color:#666'>「構造ファイル」ボタンで選んだファイルを使用します。</span>")
-            self._update_preview()
+            self._notify_received()
         elif change["name"] == "value":
             self._clear_preview()
+
+    def set_file(self, content, filename):
+        """プログラムから、入力ファイルを指定する(構造ビルダーで作成した構造を渡すときに使う)。"""
+        self._dropped_file = {"name": filename, "content": content}
+        self._status.value = (
+            f"<span style='color:#167a2e'>✓ {html.escape(filename)} を設定しました。</span>")
+        if self._show_preview:
+            self._update_preview()
+
+    def _notify_received(self):
+        """利用者がファイルを選んだ後の処理(構造の表示と、on_received の呼び出し)。"""
+        if self._show_preview:
+            self._update_preview()
+        if self._on_received is not None:
+            content, name = self.read()
+            self._on_received(content, name)
 
     def _clear_preview(self):
         with self.preview_output:
@@ -237,7 +266,10 @@ class StructureFileInput:
                 content, name = self.read()
                 structure = inputs.read_uploaded_structure(content, name)
                 print(f"[受け取った構造] {inputs.describe_structure(structure, name)}")
-                view = plot_common.render_single_structure(structure.symbols, structure.coords)
+                if self._structure_renderer is None:
+                    view = plot_common.render_single_structure(structure.symbols, structure.coords)
+                else:
+                    view = self._structure_renderer(structure)
                 view.show()
             except (io_reader.StructureError, ValueError) as e:
                 print("構造を表示できませんでした。ファイルの形式・内容をご確認ください:")

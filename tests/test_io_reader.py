@@ -29,6 +29,24 @@ def _write_tmp_xyz(content: str) -> str:
     return path
 
 
+class TestReadGamessInput(unittest.TestCase):
+    def _read(self, text):
+        fd, path = tempfile.mkstemp(suffix=".inp")
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            f.write(text)
+        self.addCleanup(os.remove, path)
+        return io_reader.read_structure(path)
+
+    def test_structure_is_read(self):
+        structure = self._read(" $CONTRL ICHARG=0 $END\n $DATA\nH2\nC1\nH 1.0 0 0 0\nH 1.0 0 0 0.74\n $END\n")
+        self.assertEqual((structure.symbols, structure.coords[1], structure.comment),
+                         (["H", "H"], [0.0, 0.0, 0.74], "H2"))
+
+    def test_broken_file_raises_structure_error(self):
+        with self.assertRaises(io_reader.StructureError):
+            self._read(" $CONTRL ICHARG=0 $END\n")
+
+
 class TestReadXyz(unittest.TestCase):
     def test_valid_water(self):
         xyz = (

@@ -9,6 +9,7 @@ common_backend.io_reader
 【対応形式】
     .xyz は外部ライブラリに依存しない自前の最小パーサーで読み込む。
     .com / .gjf (Gaussian入力) / .pdb は ASE(ase.io.read)経由で読み込む。
+    .inp (GAMESS入力) は common_backend/gamess_input.py で読み込む。
     .mol / .sdf への対応にはRDKit等の追加ライブラリが必要になるため、
     現時点では未対応(read_structure()が明示的なエラーメッセージを返す)。
 
@@ -21,7 +22,7 @@ import os
 import re
 from dataclasses import dataclass
 
-from qchem_colab_app.common_backend import elements
+from qchem_colab_app.common_backend import elements, gamess_input
 
 # 拡張子 -> ASEに渡すformat名。ASEが標準対応している範囲のみ。
 _ASE_FORMAT_BY_EXTENSION = {
@@ -31,7 +32,7 @@ _ASE_FORMAT_BY_EXTENSION = {
 }
 
 # 現時点でread_structure()が受け付ける拡張子(エラーメッセージ表示用)
-SUPPORTED_EXTENSIONS = {".xyz"} | set(_ASE_FORMAT_BY_EXTENSION)
+SUPPORTED_EXTENSIONS = {".xyz", ".inp"} | set(_ASE_FORMAT_BY_EXTENSION)
 
 # 対応を検討したが今回は見送った拡張子(なぜ.xyz等と同列に扱えないかを
 # エラーメッセージで説明するために使う)
@@ -145,18 +146,32 @@ def _read_with_ase(filepath: str, ase_format: str) -> Structure:
     return Structure(symbols=symbols, coords=coords, comment=os.path.basename(filepath))
 
 
+def _read_gamess(filepath: str) -> Structure:
+    """GAMESSのインプットファイル(.inp)の構造を読み込む。電荷・多重度は、ここでは使わない。"""
+    with open(filepath, "r", encoding="utf-8", errors="replace") as f:
+        text = f.read()
+    try:
+        data = gamess_input.parse_gamess_input(text)
+    except ValueError as e:
+        raise StructureError(f"'{filepath}' を読み込めませんでした。{e}")
+    return Structure(symbols=data["symbols"], coords=data["coords"], comment=data["title"])
+
+
 def read_structure(filepath: str) -> Structure:
     """拡張子に応じて適切な方法で構造ファイルを読み込む。
 
     .xyz            : 自前のパーサー(read_xyz)
     .com / .gjf     : ASE経由(Gaussian入力ファイルとして解釈)
     .pdb            : ASE経由(Protein Data Bank形式として解釈)
+    .inp            : GAMESSのインプットファイル(_read_gamess)
     .mol / .sdf     : 現時点では未対応(明確なエラーメッセージを返す)
     """
     ext = os.path.splitext(filepath)[1].lower()
 
     if ext == ".xyz":
         return read_xyz(filepath)
+    if ext == ".inp":
+        return _read_gamess(filepath)
     if ext in _ASE_FORMAT_BY_EXTENSION:
         return _read_with_ase(filepath, _ASE_FORMAT_BY_EXTENSION[ext])
     if ext in _KNOWN_UNSUPPORTED_EXTENSIONS:
