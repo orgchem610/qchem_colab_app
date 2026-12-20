@@ -8,13 +8,9 @@ render_charges などの view を作る関数は、実物のpy3Dmolで確認す�
 それを使うテストだけをスキップする。
 """
 
-import json
 import os
 import re
-import shutil
-import subprocess
 import sys
-import tempfile
 import unittest
 
 import numpy as np
@@ -26,7 +22,6 @@ import real_molecules as rm  # noqa: E402
 from qchem_colab_app.gui import plot_common  # noqa: E402
 
 SKIP_NO_PY3DMOL = "py3Dmolがインストールされていないためスキップ"
-SKIP_NO_NODE = "node(JavaScriptの実行環境)がないためスキップ"
 
 
 class FakeView:
@@ -178,6 +173,7 @@ class TestRenderStructureAndVibration(unittest.TestCase):
         self.assertIsInstance(view, py3Dmol.view)
         self.assertEqual(view.startjs.count("addModel("), 1)
         self.assertTrue('"stick"' in view.startjs)
+        self.assertEqual(view.startjs.count("setClickable("), 0)   # 原子を選択できる表示は、gui/builder_screen.StructurePreview
 
     def _vibration(self, frequency):
         modes = np.zeros((3, 3, 3))
@@ -197,96 +193,6 @@ class TestRenderStructureAndVibration(unittest.TestCase):
     def test_an_imaginary_frequency_is_marked_in_the_label(self):
         _, label = self._vibration(-120.0)
         self.assertEqual(label, "振動数 -120.0 cm\u207b\u00b9(虚振動)")
-
-
-@unittest.skipUnless(rm.HAS_PY3DMOL, SKIP_NO_PY3DMOL)
-class TestAtomSelectionScript(unittest.TestCase):
-    """原子のクリック選択のJavaScriptを、実物のpy3Dmolが組み立てたスクリプトで確認する。
-    JavaScriptの動作そのもの(3Dmol.jsでの実際のクリック)は、Colab実機で確認する。
-    ここでは、(1)スクリプトに必要な呼び出しが入っていること、(2)nodeがあれば、3Dmol.jsの代わりの
-    簡易なviewerと、Colabの代用品で、選択・解除・全解除の動き(Pythonに渡す番号の並び)を確認する。"""
-
-    CALLBACK = "qchem_atoms_test_0123"
-
-    def _view(self, callback=CALLBACK):
-        return plot_common.render_single_structure(WATER_SYMBOLS, WATER_COORDS, atom_callback_name=callback)
-
-    def test_atoms_are_not_clickable_without_a_callback(self):
-        js = self._view(callback=None).startjs
-        self.assertEqual(js.count("setClickable("), 0)
-        self.assertEqual(js.count("addModel("), 1)
-
-    def test_the_script_makes_atoms_clickable_and_calls_the_callback(self):
-        js = self._view().startjs
-        self.assertEqual(js.count("setClickable("), 1)
-        self.assertIn(f"invokeFunction('{self.CALLBACK}'", js)
-        self.assertIn("getCanvas()", js)
-        self.assertIn("atom.index", js)                      # 原子の番号は、3Dmol.jsの atom.index(0始まり)
-        self.assertNotIn("__", js.split("setClickable(")[0].split("addModel(")[-1])   # 置換漏れがない
-
-    def test_the_script_comes_after_the_structure_and_inside_the_viewer_code(self):
-        js = self._view().startjs
-        self.assertLess(js.index("addModel("), js.index("setClickable("))
-        self.assertIn("viewer_UNIQUEID", js)
-        for placeholder in ("__CALLBACK__", "__BASE_STYLE__", "__SELECTED_STYLE__"):
-            self.assertNotIn(placeholder, js)
-
-    def test_the_selected_atoms_are_highlighted_by_changing_the_style(self):
-        js = self._view().startjs
-        self.assertIn("setStyle({index: selected[k]}, selectedStyle)", js)
-        self.assertIn('"color": "orange"', js)
-
-    def test_unsafe_callback_names_are_rejected(self):
-        for name in ("a b", "a');alert(1);//", ""):
-            with self.assertRaises(ValueError):
-                self._view(callback=name)
-
-    def test_make_atoms_selectable_adds_the_script_to_any_view(self):
-        import py3Dmol
-        view = py3Dmol.view()
-        view.addModel("1\nx\nH 0 0 0", "xyz")
-        self.assertIs(plot_common.make_atoms_selectable(view, self.CALLBACK), view)
-        self.assertEqual(view.startjs.count("setClickable("), 1)
-
-    @unittest.skipUnless(shutil.which("node"), SKIP_NO_NODE)
-    def test_selection_behaviour_in_node(self):
-        js = self._view().startjs
-        script = js[js.index("(function () {\n  var viewer = viewer_UNIQUEID"):].replace("viewer_UNIQUEID", "viewer_X")
-        runner = """
-let calls = [], clickCb = null, listeners = {}, styles = [];
-global.viewer_X = {
-  setStyle: (sel, st) => styles.push([sel, st]), render: () => {},
-  setClickable: (sel, c, cb) => { clickCb = cb; },
-  getCanvas: () => ({addEventListener: (n, f) => { listeners[n] = f; }})
-};
-global.window = {google: {colab: {kernel: {invokeFunction: (n, a) => { calls.push([n, a[0]]); return Promise.resolve(); }}}}};
-global.google = window.google;
-eval(%s);
-const sleep = ms => new Promise(r => setTimeout(r, ms));
-const press = (dx) => { listeners.pointerdown({button: 0, clientX: 10, clientY: 10}); listeners.pointerup({clientX: 10 + dx, clientY: 10}); };
-async function atom(i) { press(0); clickCb({index: i}); await sleep(80); }
-async function background(dx) { press(dx); await sleep(80); }
-(async () => {
-  const log = [];
-  await atom(2); await atom(0); await atom(1); log.push(calls.length);
-  await atom(0); log.push(calls.length);
-  await background(30); log.push(calls.length);
-  await background(0); log.push(calls.length);
-  await background(0); log.push(calls.length);
-  console.log(JSON.stringify({calls: calls, log: log, lastStyle: styles[styles.length - 1]}));
-})();
-""" % json.dumps(script)
-        with tempfile.TemporaryDirectory() as tmp:
-            path = os.path.join(tmp, "run.js")
-            with open(path, "w", encoding="utf-8") as f:
-                f.write(runner)
-            out = subprocess.run(["node", path], capture_output=True, text=True, timeout=30, check=True)
-        data = json.loads(out.stdout)
-        self.assertEqual([c[1] for c in data["calls"]], [[2], [2, 0], [2, 0, 1], [2, 1], []])
-        self.assertTrue(all(c[0] == self.CALLBACK for c in data["calls"]))
-        # 原子のクリック3回→再クリックで解除→ドラッグは無視→背景クリックで全解除→空なら何も送らない
-        self.assertEqual(data["log"], [3, 4, 4, 5, 5])
-        self.assertEqual(data["lastStyle"][1], plot_common._BASE_STYLE)
 
 
 class TestPlotCommonDoesNotDependOnAnEngine(unittest.TestCase):

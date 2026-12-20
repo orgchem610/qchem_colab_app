@@ -4,13 +4,16 @@ qchem_colab_app.gui.builder_view
 構造ビルダーの3D表示と操作部分(py3Dmol + gui/builder_editor.js)を作る。
 
 構造の表示は、py3Dmolが組み立てるスクリプトに、builder_editor.js を追記して描く
-(plot_common.make_atoms_selectable と同じ方式)。JavaScriptは、操作の受付・当たり判定・表示だけを行い、
+。JavaScriptは、操作の受付・当たり判定・表示だけを行い、
 構造の変更は、Colabのコールバックを通して、Python側(builder_backend)で行う。
+選んだ原子の結合長・結合角・二面角も、同じコールバックでPython側(common_backend.geometry)が計算する
+(measure_selection_response)。
 """
 
 import json
 import os
 
+from qchem_colab_app.common_backend import geometry
 from qchem_colab_app.gui import plot_common
 from qchem_colab_app.gui.colab_widgets import check_safe_id
 
@@ -55,14 +58,39 @@ def render_builder_view(state, callback_name, element_symbols, default_element,
     }, width, height)
 
 
-def render_structure_view(state, width=500, height=400):
+def render_structure_view(state, width=500, height=400, callback_name=None):
     """表示専用のview(ビルダーと同じ見た目で、元素記号と結合次数を表示する)を作る。
 
-    原子ごとの電荷は表示しない。コールバックを使わないため、Colab以外でも表示できる。
+    原子ごとの電荷は表示しない。原子は、クリックで選べる(Shift/Ctrl/Command+クリックで複数選択)。
+    callback_name は、選んだ原子の結合長・結合角・二面角を求めるColabのコールバックの登録名
+    (`{"op": "measure_selection", "indices": [...]}` を受け取り、measure_selection_response() の辞書を返すもの)。
+    省略すると(Colab以外)、1個選んだときの元素と原子ラベルだけを表示する。
     """
     atoms = [{**atom, "q": 0} for atom in state["atoms"]]
-    return _view({"readOnly": True, "state": {**state, "atoms": atoms}, "elements": [],
-                  "defaultElement": "", "autoHydrogen": False}, width, height)
+    config = {"readOnly": True, "state": {**state, "atoms": atoms}, "elements": [],
+              "defaultElement": "", "autoHydrogen": False}
+    if callback_name is not None:
+        config["callback"] = check_safe_id(callback_name, "callback_name")
+    return _view(config, width, height)
+
+
+def measure_selection_response(coords, indices):
+    """選んだ原子(選んだ順の番号)の結合長・結合角・二面角を求めて、JavaScriptに返す辞書にする。
+
+    2個は結合長、3個は2番目が頂点の結合角、4個は二面角(common_backend.geometry.measure_selection)。
+    戻り値は `{"measure": {"kind": 種類, "value": 値} または None, "error": エラー文(なければ空)}`。
+    種類は geometry.DISTANCE・ANGLE・DIHEDRAL。求められないとき(原子が同じ位置・一直線上など)は、
+    measure を None にして、理由を error に入れる。
+    """
+    if not isinstance(indices, (list, tuple)):
+        return {"measure": None, "error": "選んだ原子の番号を読み取れません。"}
+    try:
+        measured = geometry.measure_selection(coords, indices)
+    except (ValueError, TypeError) as e:
+        return {"measure": None, "error": str(e)}
+    if measured is None:
+        return {"measure": None, "error": ""}
+    return {"measure": {"kind": measured[0], "value": measured[1]}, "error": ""}
 
 
 def _view(config, width, height):

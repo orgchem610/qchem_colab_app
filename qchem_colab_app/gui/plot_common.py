@@ -10,8 +10,7 @@ qchem_colab_app.gui.plot_common
 
 py3Dmol(構造・振動アニメーション・原子電荷の色分け)を用いている。
 
-    - render_single_structure() : 1つの構造の3D表示(任意で、原子をクリックして選択できる)
-    - make_atoms_selectable()   : 3D表示の原子を、クリックで選択できるようにする(JavaScriptを追加)
+    - render_single_structure() : 1つの構造の3D表示
     - render_vibration()        : 振動アニメーション
     - render_charges()          : 原子電荷で色分けした半透明の球と、数値ラベルつきの3D表示
       (add_atom_charge_labels / add_atom_charge_spheres / _charge_gradient_color は、その部品)
@@ -26,11 +25,7 @@ build_energy_plot_html()(自前のSVG)で描いている。以前はここにplo
 グラフ関数もあったが、使われなくなったため削除した(Gitの履歴に残っている)。
 """
 
-import json
-
 import numpy as np
-
-from qchem_colab_app.gui.colab_widgets import check_safe_id
 
 # Bondiのファンデルワールス半径(Å)。主要な有機元素+アルカリ/アルカリ土類/
 # ハロゲン程度をカバー。表にない元素は _DEFAULT_VDW_RADIUS を使う。
@@ -43,63 +38,9 @@ _VDW_RADII = {
 }
 _DEFAULT_VDW_RADIUS = 1.70
 
-# 構造の標準の表示スタイル(ball and stick)と、選択中の原子のスタイル
+# 構造の標準の表示スタイル(ball and stick)と、選択中の原子のスタイル(構造ビルダーの表示 builder_view も使う)
 _BASE_STYLE = {"stick": {}, "sphere": {"scale": 0.3}}
 _SELECTED_STYLE = {"stick": {"color": "orange"}, "sphere": {"scale": 0.45, "color": "orange"}}
-
-# 原子のクリック選択のJavaScript。py3Dmolが組み立てるスクリプトの中(viewer_UNIQUEIDが使える位置)に追記する。
-#   - 原子をクリックすると、選択に加える(選択済みの原子なら、その原子だけ解除する)。
-#   - 原子のない場所をクリックすると、選択を全て解除する(ドラッグ=回転・移動・拡大縮小は、クリックとして扱わない)。
-#   - 選択が変わるたびに、選択した順の原子の番号(0始まり)を、Colabのコールバックで、Python側に渡す。
-#   - 原子の番号は、3Dmol.jsの atom.index。Python側に渡した構造の原子の順(0始まり)と同じ。
-_ATOM_SELECT_SCRIPT = """
-(function () {
-  var viewer = viewer_UNIQUEID;
-  var baseStyle = __BASE_STYLE__;
-  var selectedStyle = __SELECTED_STYLE__;
-  var selected = [];
-  var atomClicked = false;
-  var down = null;
-
-  function paint() {
-    viewer.setStyle({}, baseStyle);
-    for (var k = 0; k < selected.length; k++) {
-      viewer.setStyle({index: selected[k]}, selectedStyle);
-    }
-    viewer.render();
-  }
-  function notify() {
-    if (!(window.google && google.colab && google.colab.kernel &&
-          google.colab.kernel.invokeFunction)) { return; }
-    google.colab.kernel.invokeFunction('__CALLBACK__', [selected.slice()], {});
-  }
-
-  viewer.setClickable({}, true, function (atom) {
-    atomClicked = true;
-    var position = selected.indexOf(atom.index);
-    if (position >= 0) { selected.splice(position, 1); } else { selected.push(atom.index); }
-    paint();
-    notify();
-  });
-
-  var canvas = viewer.getCanvas();
-  canvas.addEventListener('pointerdown', function (e) {
-    atomClicked = false;
-    down = (e.button === 0) ? {x: e.clientX, y: e.clientY} : null;
-  });
-  canvas.addEventListener('pointerup', function (e) {
-    if (!down) { return; }
-    var moved = Math.abs(e.clientX - down.x) + Math.abs(e.clientY - down.y) > 5;
-    down = null;
-    if (moved) { return; }
-    // 3Dmol.jsの原子のクリック処理は、この後(mouseup)に走るため、少し待ってから判定する
-    setTimeout(function () {
-      if (atomClicked) { atomClicked = false; return; }
-      if (selected.length > 0) { selected = []; paint(); notify(); }
-    }, 50);
-  });
-})();
-"""
 
 
 def base_sphere_radius(symbol):
@@ -107,31 +48,11 @@ def base_sphere_radius(symbol):
     return _VDW_RADII.get(symbol, _DEFAULT_VDW_RADIUS) * _BASE_STYLE["sphere"]["scale"]
 
 
-def make_atoms_selectable(view, callback_name):
-    """view の原子を、クリックで選択できるようにする(py3Dmolが作るJavaScriptに、選択の処理を追記する)。
-
-    原子のクリックで選択・再クリックで解除、原子のない場所のクリックで全解除。選択中の原子は、橙色で強調する。
-    選択が変わるたびに、選択した順の原子の番号(0始まりのリスト)を、callback_name のColabのコールバック
-    (gui/colab_widgets.register_callback で登録したもの)に渡す。
-    view に、構造(addModel)を追加し終えた後に呼ぶこと。
-    """
-    check_safe_id(callback_name, "callback_name")
-    script = (_ATOM_SELECT_SCRIPT
-              .replace("__BASE_STYLE__", json.dumps(_BASE_STYLE))
-              .replace("__SELECTED_STYLE__", json.dumps(_SELECTED_STYLE))
-              .replace("__CALLBACK__", callback_name))
-    view.startjs += script
-    return view
-
-
-def render_single_structure(symbols, coords, width=500, height=400, atom_callback_name=None):
+def render_single_structure(symbols, coords, width=500, height=400):
     """1つの構造だけをball and stickで表示するviewを作る(アニメーションなし)。
 
-    エネルギープロット上の特定の点をクリックした際に、その点に対応する
-    構造だけを表示する用途を想定している。
-
-    atom_callback_name を指定すると、原子をクリックして選択できる
-    (make_atoms_selectable 参照。選択した原子の番号が、そのColabのコールバックに渡される)。
+    原子を選択できない、簡易な表示。構造ビルダーと同じ見た目で、原子を選択できる表示は、
+    gui/builder_screen.StructurePreview が作る。
     """
     import py3Dmol
 
@@ -144,8 +65,6 @@ def render_single_structure(symbols, coords, width=500, height=400, atom_callbac
     view.addModel(xyz_block, "xyz")
     view.setStyle(_BASE_STYLE)
     view.zoomTo()
-    if atom_callback_name is not None:
-        make_atoms_selectable(view, atom_callback_name)
     return view
 
 

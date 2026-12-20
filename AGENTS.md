@@ -126,7 +126,7 @@ qchem_colab_app/
 │   │   ├── io_reader.py             # 構造ファイルの読み込み・入力バリデーション
 │   │   ├── writer_xyz.py             # xyz出力(単一構造・多フレーム・最適化の標準出力2ファイル)
 │   │   ├── energy.py                  # エネルギーの単位換算(Hartree・eV・kcal/mol)・相対エネルギー(バックエンドと画面の両方が使う)
-│   │   ├── geometry.py                # 結合距離・結合角・二面角の計算(純粋なnumpy。構造表示で選んだ原子の数値に使う)
+│   │   ├── geometry.py                # 結合長・結合角・二面角の計算(純粋なnumpy。構造表示で選んだ原子の数値に使う)
 │   │   ├── optimization.py             # 構造最適化の結果の入れ物(OptimizationResult。PySCF版・UMA版の共通の親クラス。エンジンに依存しない)
 │   │   └── vibration.py                # 振動数解析の数値計算(中心差分のHessian・並進回転を除いた調和解析・ZPE。純粋なnumpy)
 │   ├── builder_backend/            # 構造ビルダーのバックエンド(common_backendだけを使う)
@@ -143,13 +143,13 @@ qchem_colab_app/
 │   │   ├── __init__.py               # 説明だけ(何もimportしない)
 │   │   ├── colab_widgets.py            # ブラウザ側JavaScript ↔ Colabのコールバック(ドロップ領域・コールバック登録)
 │   │   ├── energy_plot.py                # クリックできるエネルギー収束グラフ(SVG)と、目盛りの計算
-│   │   ├── plot_common.py             # 構造・振動アニメーション・原子電荷の3D表示(py3Dmol)と、電荷の表
+│   │   ├── plot_common.py             # 構造・振動アニメーション・原子電荷の3D表示(py3Dmol)と、電荷の表。原子を選択できる構造表示は持たない
 │   │   ├── inputs.py                  # 画面の入力まわりの関数(アップロードされたファイルの取り出し・読み込みと検証・電荷の表示と読み取り)
 │   │   ├── outputs.py                 # 画面の出力まわりの関数(ダウンロード名・ダウンロード項目)
-│   │   ├── parts.py                   # 共通の画面部品(ファイル入力・グラフ+構造表示・振動・ダウンロード・電荷入力・スピン多重度入力)
-│   │   ├── builder_screen.py           # 構造ビルダーの画面(PySCF版・UMA版の中に置く。builder_backendを呼び出す)
-│   │   ├── builder_view.py             # 構造ビルダーの編集表示(py3Dmol+builder_editor.js)を作る
-│   │   ├── builder_editor.js           # 構造ビルダーのブラウザ側(操作の受付・当たり判定・表示)
+│   │   ├── parts.py                   # 共通の画面部品(ファイル入力・グラフ+構造表示・振動・ダウンロード・電荷入力・スピン多重度入力)。構造表示は渡された関数で作る
+│   │   ├── builder_screen.py           # 構造ビルダーの画面と、「①」「③」の構造表示(StructurePreview)。PySCF版・UMA版の中に置く。builder_backendを呼び出す
+│   │   ├── builder_view.py             # 構造ビルダーの編集表示・表示専用の表示(py3Dmol+builder_editor.js)と、選んだ原子の数値の応答を作る
+│   │   ├── builder_editor.js           # 構造ビルダーと、「①」「③」の構造表示のブラウザ側(操作の受付・当たり判定・表示)
 │   │   ├── pyscf_screen.py             # PySCF版の画面(ColabApp.ipynbから呼ぶ。pyscf_backendを呼び出す)
 │   │   └── uma_screen.py               # UMA版の画面(ColabApp_UMA.ipynbから呼ぶ。uma_backendを呼び出す)
 │   ├── pyscf_backend/                     # PySCFを計算エンジンとするab initio計算専用(uma_backendからは呼ばない)
@@ -253,38 +253,35 @@ python3.12 -m unittest discover -s tests -p "test_*.py"
 - 共通の画面部品は`gui/parts.py`(`StructureFileInput`・`EnergyStructureViewer`・`VibrationViewer`・`DownloadPanel`・
   `ChargeInput`・`MultiplicityInput`)。ipywidgets 7.x・8.xのどちらでも動くように書き、`tests/test_gui_parts.py`で、
   ipywidgetsとColabの代用品を使って部品どうしのつなぎ方を検査する(見た目とJavaScriptの動作は、Colab実機で確認する)。
-- 構造表示の原子の選択(`EnergyStructureViewer`。Colabのみ): 原子をクリックして選択すると、結合距離(2原子)・結合角(3原子)・二面角(4原子)を、
-  構造表示の直下に、選んだ順の元素記号を添えた数値（例: `H-S-H: 結合角 92.31°`）だけで表示する。原子のない場所のクリックで全解除し、選択済みの原子の再クリックで、その原子だけ解除する。
-  - JavaScriptは、クリックと選択の強調表示だけを行い、選択した順の原子の番号(0始まり)を、Colabのコールバックで渡す(`plot_common.make_atoms_selectable`)。
-    py3Dmolは、JavaScriptの関数を引数に渡せないため、`view.startjs`に、スクリプトを直接追記している。
-  - 数値の計算は、Python側(`common_backend/geometry.py`)で行う。単体テストで、解析解とASEに照合できるため。
-  - 3原子の結合角は、2番目に選んだ原子が頂点。4原子の二面角は、選んだ順に1-2-3-4で、符号はIUPACの規約(−180°〜+180°)。
-    選択が1個、または5個以上の間は、数値を表示しない。表示する構造を切り替えたときは、選択を全解除する。
-
-### 構造ビルダー
-
-- 役割の分担: ブラウザ側(`gui/builder_editor.js`)は、操作の受付・当たり判定(画面上の位置と原子の対応)・表示だけを行う。
-  分子の変更は、`{"op": 操作名, ...}`の辞書をColabのコールバックでPython側に渡し、`builder_backend`が行う。
-  JavaScriptは、返ってきた状態(原子・結合・戻る/進むの可否・エラー文)で描き直す。応答を待つ間は、次の操作を送らない。
-- 分子のデータ(`builder_backend.molecule.Molecule`)は変更できないデータで、編集のたびに新しく作る(戻る・進むは、過去の
-  データを差し替えるだけになる)。結合は、ファイルを読み込むときだけ距離から判定し、以後はデータとして持つ。
-  結合次数と原子ごとの形式電荷は、読み込み時に`valence.perceive_orders`で推定する(単結合より0.07 Å以上短い原子対に、
-  原子価の不足分をNetworkXの最大重みマッチングで割り当てる)。画面の表示と水素の自動調整にだけ使い、計算には影響しない。
-- 全体の電荷(`Molecule.charge`)を、出力と「①」に使う。電荷ボタンは、原子の形式電荷と全体の電荷を同時に変える。
-  入力欄で全体の電荷を直接書き換えた場合、原子の形式電荷は変えない。
-- 電荷を持つ原子の原子価は、電子数が同じ中性の元素と同じとする(N+はC、O-はF)。遷移金属は原子価を定めず、
-  水素を自動で増減しない。
-- 水素の自動追加・削除(`autoHydrogen`)は、操作に関係する原子だけに適用する。構造選択の削除では、削除する原子だけに
-  結合していた水素を削除し、水素以外との結合を失った原子に水素を足す(水素を指定して削除した場合は足さない)。
-  消しゴムには適用しない。水素を置き直すときは、混成に合わせた向きにする(遷移状態や立体化学は考慮しない)。
-- 結合が1本の原子の元素を置き換えた場合は、結合長を新しい元素の組に合わせる。H2の結合長は、共有結合半径の和ではなく
-  0.74 Åとする。
-  `.xyz`・`.inp`には結合の情報を書かないため、出力後の結合は、読み込む側が距離から判定する。
+- 構造表示の原子の選択(Colabのみ)は、構造ビルダーの「構造選択」・「① 構造ファイルと計算条件」・「③ 可視化」で共通の仕組みにする。
+  「①」「③」の構造表示は、どちらも`builder_editor.js`の表示専用(`config.readOnly`)で作り、数値の表示も同じ関数が行う。
+  - 選んだ原子の数によって、元素と原子ラベルを表示する欄(構造表示の下の1行)に、次を表示する。
+    1原子: `元素: H　ラベル: 3`、2原子: 結合長(Å)、3原子: 結合角(°。2番目に選んだ原子が頂点)、
+    4原子: 二面角(°。選んだ順に1-2-3-4。符号はIUPACの規約で、−180°〜+180°)。数値の前に、選んだ順に、元素記号と
+    原子ラベルをハイフンでつないで添える(例: `H(2)-O(1)-H(3): 結合角 104.52°`)。5個以上の間は何も表示しない。求められない配置
+    (原子が同じ位置・一直線上など)は、その理由を赤字で表示する。
+  - 選び方: 表示専用では、クリックで、その原子だけを選ぶ。Shift・Ctrl・Commandのどれかを押しながらクリックすると、選択に加える
+    (選択済みの原子なら、その原子だけ外す)。何もない場所のクリックで全解除する。構造ビルダーの構造選択(通常選択・長方形選択・
+    投げ縄選択)では、従来の選び方(Shift+クリック、Ctrl/Command+ドラッグで追加)のまま、原子を**1個ずつ**選んだ場合だけ表示する。
+    長方形・投げ縄で複数の原子を一度に選んだ場合は、選んだ順が決まらず、結合角・二面角の頂点と符号が決まらないため、表示しない。
+    結合を選んでいる間も、表示しない。
+  - 数値の計算は、Python側(`common_backend/geometry.measure_selection`。`gui/builder_view.measure_selection_response`が辞書にする)で
+    行う。単体テストで、解析解とASEに照合できるため。JavaScriptは、選んだ順の原子の番号(0始まり)を、
+    `{op: 'measure_selection', indices: [...]}`でコールバックに渡し、返った`{measure: {kind, value}, error}`を表示する。
+    構造ビルダーでは`BuilderPanel._on_request`が、「①」「③」では`StructurePreview._on_request`が応答する(どちらも構造は変えない)。
+    選択が変わった後に届いた古い応答は、問い合わせの番号で捨てる。構造選択で選択した原子を平行移動したときは、座標が変わるため、
+    数値を求め直す。
+  - 「①」と「③」は、別々の`StructurePreview`を使う(`pyscf_screen`・`uma_screen`が作り、`StructureFileInput`と
+    `EnergyStructureViewer`に、表示を作る関数として渡す)。`StructurePreview`は、最後に作った表示の座標だけを覚える。
+    `gui/parts.py`が`builder_backend`を呼び出さないよう(層の規則)、結合の推定は`StructurePreview`(`builder_screen.py`)が行う。
+  - 以前は、「③」だけが、`plot_common.make_atoms_selectable`(別のJavaScript)で原子を選び、数値を`EnergyStructureViewer`が
+    表示していた(原子のクリックだけで選択に加わった)。表示を1か所にするため、この仕組みは削除した(Gitの履歴に残っている)。
+    「③」の選択にも、修飾キーが必要になった。
 - 原子の元素記号と形式電荷は、3Dmol.jsのラベルではなく、重ねたcanvasに描く(手前の原子に隠れる記号を描かないため)。
 - ボタン・切り替え・元素・チェックボックスの状態は`window.qchemBuilderUi`に持ち、表示を作り直しても引き継ぐ。
 - 「① 構造ファイルと計算条件」の構造表示は、同じ`builder_editor.js`を表示専用(`config.readOnly`)で使い、ビルダーと同じ
   見た目(元素記号・結合次数)にする。原子ごとの電荷は表示しない。結合は、常に距離から推定する
-  (`gui/builder_screen.render_structure_preview`)。
+  (`gui/builder_screen.StructurePreview`)。「③ 可視化」の構造表示も同じ表示を使う。
 - 原子団の追加(`builder_backend/rings.py`): 環は炭素の座標と結合次数の表で持ち、水素は`hydrogens.adjust`で付ける。
   水素原子の置き換えでは、環の外側を向く水素(いす型ではエクアトリアル)を結合に置き換え、既存の原子から最も離れる向きを選ぶ。
   縮環では、共有する原子(結合の道)に環の原子を最もよく重ねる向きを選ぶ(2原子の共有では、結合のまわりを5°刻みで探す)。
@@ -317,8 +314,12 @@ python3.12 -m unittest discover -s tests -p "test_*.py"
 - 構造表示領域の下に「元素記号を表示する」を置く(ビルダーだけ。「①」では常に表示)。オフの場合は、元素記号を描かず、
   形式電荷の記号だけを描く。原子ラベルスワップでは、元素記号の代わりにラベル(番号)を常に描く。原子を1個選んだときの
   元素とラベルの表示(構造表示領域の下)は、この設定に関係なく表示する。
-  「①」の表示専用の表示にも、同じチェックボックスと、原子をクリックしたときの元素・ラベルの表示がある。設定は、ビルダーとは
-  別に覚える(`window.qchemPreviewUi`と`window.qchemBuilderUi`)。
+  「①」「③」の表示専用の表示にも、同じチェックボックスと、原子をクリックしたときの元素・ラベルの表示がある。設定は、ビルダーとは
+  別に覚える(`window.qchemPreviewUi`と`window.qchemBuilderUi`。「①」と「③」は、同じ設定を共有する)。
+- ダウンロード名の既定: ビルダーにファイルをアップロードして読み込めたときだけ、ファイル名の入力欄に、ファイル名から拡張子を除いた
+  文字列を入れる(アップロードのたびに上書きする。読み込めなかったときは変えない)。プレースホルダー(`config/builder.yaml`の
+  `default_download_name`。既定は`input`)は変えず、空欄のときは、プレースホルダーの名前を使う。「初期構造として設定する」の
+  ファイル名も、この入力欄の名前を使う。
 - ファイルアップロード欄とボタンの間に、選択中のボタンとモードの機能名と説明を1行で表示する(`config/builder.yaml`の
   `descriptions`。ボタンとモードの組ごとに、[機能名, 説明]を書く)。
 - 原子ラベルスワップは「交換」と「一括変更」を持つ。交換では、数値入力欄は原子を強調表示するだけ(選択は、原子のクリックで行い、
@@ -731,7 +732,7 @@ GPU割り当てを消費しないよう、「ハードウェアアクセラレ�
     - 戻り値: パース結果
     - 目的: 設定読込みを一元化し、ファイルが無いときは配置を確認する日本語メッセージの `FileNotFoundError` にする
     - 呼出先: `CONFIG_DIR`（定数）
-    - 呼出元: `gui.builder_screen.BuilderPanel.__init__`、`gui.builder_screen.render_structure_preview`、`gui.pyscf_screen.build_app`、`gui.uma_screen.build_app`、`pyscf_backend.engine._load_basis`、`pyscf_backend.engine._load_functional`
+    - 呼出元: `gui.builder_screen.BuilderPanel.__init__`、`gui.builder_screen.StructurePreview.render`、`gui.pyscf_screen.build_app`、`gui.uma_screen.build_app`、`pyscf_backend.engine._load_basis`、`pyscf_backend.engine._load_functional`
     - 関連テスト: `tests/test_builder_geometry.py`、`tests/test_config.py`、`tests/test_config_loader.py`、`tests/test_gamess_input.py`、`tests/test_pipeline.py`、`tests/test_uma_config.py`
 
 - `cube.py`
@@ -789,18 +790,18 @@ GPU割り当てを消費しないよう、「ハードウェアアクセラレ�
 
 - `geometry.py`
 
-  座標から結合距離・結合角・二面角を求める。純粋な numpy の計算で、画面にも計算エンジンにも依存しない。画面（`gui.parts.EnergyStructureViewer`）が、構造表示で選ばれた原子の数値を求めるために使う。距離は Å、角度は度（°）。
+  座標から結合距離・結合角・二面角を求める。純粋な numpy の計算で、画面にも計算エンジンにも依存しない。画面（`gui.builder_view.measure_selection_response`）が、構造表示で選ばれた原子の数値を求めるために使う。距離は Å、角度は度（°）。
 
   - `DISTANCE`
     - 目的: `measure_selection` が返す量の種類（結合距離）を表す文字列
     - 呼出先: なし
-    - 呼出元: `measure_selection`（定数）、`gui.parts.EnergyStructureViewer._measurement_html`（定数）
+    - 呼出元: `measure_selection`（定数）
     - 関連テスト: `tests/test_geometry.py`
 
   - `ANGLE`
     - 目的: `measure_selection` が返す量の種類（結合角）を表す文字列
     - 呼出先: なし
-    - 呼出元: `measure_selection`（定数）、`gui.parts.EnergyStructureViewer._measurement_html`（定数）
+    - 呼出元: `measure_selection`（定数）
     - 関連テスト: `tests/test_geometry.py`
 
   - `DIHEDRAL`
@@ -839,8 +840,8 @@ GPU割り当てを消費しないよう、「ハードウェアアクセラレ�
     - 戻り値: （種類、値）。種類は `DISTANCE`・`ANGLE`・`DIHEDRAL`。2・3・4 個以外の選択では `None`
     - 目的: 選択された原子の数から、求める量を決めて計算する（2 原子は距離、3 原子は 2 番目が頂点の結合角、4 原子は 1-2-3-4 の二面角）。番号が範囲外・重複のとき、求められないときは、利用者に表示できる日本語の説明つきで `ValueError` を送出する
     - 呼出先: `DISTANCE`（定数）、`bond_distance`、`ANGLE`（定数）、`bond_angle_deg`、`DIHEDRAL`（定数）、`dihedral_deg`
-    - 呼出元: `gui.parts.EnergyStructureViewer._on_atoms_selected`
-    - 関連テスト: `tests/test_geometry.py`
+    - 呼出元: `gui.builder_view.measure_selection_response`
+    - 関連テスト: `tests/test_builder_screen.py`、`tests/test_geometry.py`
 
   - `_vec(point) -> numpy.ndarray`
     - 引数: 座標（長さ 3 の並び）
@@ -1180,7 +1181,7 @@ GPU割り当てを消費しないよう、「ハードウェアアクセラレ�
     - 戻り値: `Molecule`
     - 目的: 結合・結合次数・形式電荷を判定して分子を作る
     - 呼出先: `builder_backend.valence.perceive_orders`、`perceive_bonds`、`Molecule`
-    - 呼出元: `builder_backend.session.BuilderSession.load`、`gui.builder_screen.render_structure_preview`
+    - 呼出元: `builder_backend.session.BuilderSession.load`、`gui.builder_screen.StructurePreview.render`
     - 関連テスト: `tests/test_builder_backend.py`、`tests/test_builder_chemistry.py`、`tests/test_builder_screen.py`
 
   - `matching_multiplicity(symbols, charge, multiplicity)`
@@ -1823,19 +1824,41 @@ GPU割り当てを消費しないよう、「ハードウェアアクセラレ�
 
 - `builder_editor.js`
 
-  構造ビルダーのブラウザ側。`function qchemBuilder(viewer, config)` が、ボタン・周期表・切り替えの一覧・数値調整とラベルの入力欄・透明なcanvasを作り、クリック・ドラッグ・キー操作を当たり判定して、操作をコールバックに渡し、返った状態で描き直す。`builder_view.render_builder_view`(編集)と`render_structure_view`(表示専用)が読み込んで使う。
+  構造ビルダーのブラウザ側。`function qchemBuilder(viewer, config)` が、ボタン・周期表・切り替えの一覧・数値調整とラベルの入力欄・透明なcanvasを作り、クリック・ドラッグ・キー操作を当たり判定して、操作をコールバックに渡し、返った状態で描き直す。`builder_view.render_builder_view`(編集)と`render_structure_view`(表示専用。「①」「③」の構造表示)が読み込んで使う。構造選択(原子を1個ずつ選んだ場合)と表示専用(クリックで1個、Shift/Ctrl/Command+クリックで複数選択)では、原子を2〜4個選ぶと、結合長・結合角・二面角を、元素と原子ラベルを表示する欄に表示する。数値は、`config.callback`に`{op: 'measure_selection', indices: [...]}`を渡して、Python側に求めさせる(選択が変わった後に届いた応答は捨てる)。
 
 - `builder_screen.py`
 
   構造ビルダーの画面。ファイルの受取り、編集表示の描画、電荷・多重度、「①」への設定、ダウンロードを受け持つ。
 
-  - `render_structure_preview(structure)`
-    - 引数: 構造
-    - 戻り値: py3Dmolのview
-    - 目的: 「①」の構造表示を、ビルダーと同じ見た目で作る(結合は距離から推定する。原子ごとの電荷は表示しない)
-    - 呼出先: `common_backend.config_loader.load_yaml`、`builder_backend.molecule.from_atoms`、`gui.builder_view.render_structure_view`、`gui.builder_view.build_state`
-    - 呼出元: `gui.pyscf_screen.build_app`（コールバックとして登録）、`gui.uma_screen.build_app`（コールバックとして登録）
+  - `StructurePreview(callback_prefix: str = "qchem_preview")`
+    - 引数: Colabコールバックの接頭辞
+    - 戻り値: 表示を作る部品(`render`・`render_structure`)
+    - 目的: 「①」「③」の構造表示を、ビルダーと同じ見た目で作る。原子をクリックして選ぶと(Colabのみ)、1個なら元素と原子ラベル、2〜4個なら結合長・結合角・二面角を表示する。数値は、最後に作った表示の座標から、`measure_selection`の要求に応えて求める。1つの部品で作る表示は1度に1つだけ使う(「①」と「③」は別々の部品)
+    - 技術選定: 結合の推定に`builder_backend`が要るため、`builder_backend`を呼び出してよい`builder_screen.py`に置く(`gui/parts.py`は呼び出せない)。`gui/parts.py`の部品には、表示を作る関数として渡す
+    - 呼出先: `gui.colab_widgets.register_callback`、`StructurePreview._on_request`（コールバックとして登録）
+    - 呼出元: `gui.pyscf_screen.build_app`、`gui.uma_screen.build_app`
     - 関連テスト: `tests/test_builder_screen.py`
+    - `render(symbols, coords) -> py3Dmol.view`
+      - 引数: 元素記号、Å座標
+      - 戻り値: 表示専用のview
+      - 目的: 結合を距離から推定して、表示専用のviewを作る。座標を覚える
+      - 呼出先: `common_backend.config_loader.load_yaml`、`builder_backend.molecule.from_atoms`、`gui.builder_view.render_structure_view`、`gui.builder_view.build_state`
+      - 呼出元: `StructurePreview.render_structure`、`gui.pyscf_screen.build_app`（コールバックとして登録）、`gui.uma_screen.build_app`（コールバックとして登録）
+      - 関連テスト: なし
+    - `render_structure(structure) -> py3Dmol.view`
+      - 引数: 共通の構造
+      - 戻り値: 表示専用のview
+      - 目的: 構造から`render`で、表示専用のviewを作る(`StructureFileInput`の`structure_renderer`に渡す)
+      - 呼出先: `StructurePreview.render`
+      - 呼出元: `gui.pyscf_screen.build_app`（コールバックとして登録）、`gui.uma_screen.build_app`（コールバックとして登録）
+      - 関連テスト: なし
+    - `_on_request(request) -> IPython.display.JSON`
+      - 引数: 要求の辞書(`{"op": "measure_selection", "indices": [...]}`)
+      - 戻り値: `{"measure": ..., "error": ...}`のJSON
+      - 目的: JavaScriptから呼ばれ、選んだ原子の数値を返す。表示を作る前、別の種類の要求、辞書でない要求には、空の応答を返す
+      - 呼出先: `gui.builder_view.measure_selection_response`
+      - 呼出元: `StructurePreview.__init__`（コールバックとして登録）
+      - 関連テスト: なし
   - `ConditionSync(charge_input, mult_input, default_charge, default_multiplicity)`
     - 引数: 電荷の入力欄、多重度の入力欄、それぞれの既定値
     - 戻り値: `.inp`・構造ビルダーが指定した値を入力欄に反映するオブジェクト
@@ -1856,14 +1879,14 @@ GPU割り当てを消費しないよう、「ハードウェアアクセラレ�
       - 目的: 利用者がファイルを選んだときに呼ぶ。`.inp`は電荷・多重度を反映し、ほかのファイルは、直前の指定値が変わっていなければ既定値に戻す
       - 呼出先: `common_backend.gamess_input.parse_gamess_input`、`ConditionSync._set`
       - 呼出元: `gui.pyscf_screen.build_app`（コールバックとして登録）、`gui.uma_screen.build_app`（コールバックとして登録）
-      - 関連テスト: `tests/test_builder_screen.py`
+      - 関連テスト: なし
     - `apply_built(charge, multiplicity)`
       - 引数: 電荷、多重度
       - 戻り値: なし
       - 目的: 構造ビルダーからの設定を反映する
       - 呼出先: `ConditionSync._set`
       - 呼出元: `gui.pyscf_screen.build_app`、`gui.uma_screen.build_app`
-      - 関連テスト: `tests/test_builder_screen.py`
+      - 関連テスト: なし
   - `BuilderPanel(on_apply)`
     - 引数: 「初期構造として設定する」の処理 `on_apply(中身, ファイル名, 電荷, 多重度)`
     - 戻り値: `widget` を公開する画面部品
@@ -1884,7 +1907,7 @@ GPU割り当てを消費しないよう、「ハードウェアアクセラレ�
       - 目的: 現在の分子で編集表示を作り直す。Colab以外では、表示だけを行う
       - 呼出先: `gui.plot_common.render_single_structure`、`gui.builder_view.render_builder_view`、`gui.builder_view.build_state`、`common_backend.elements.ATOMIC_NUMBERS`（定数）
       - 呼出元: `BuilderPanel._on_file_received`、`BuilderPanel._on_open_clicked`
-      - 関連テスト: `tests/test_builder_screen.py`
+      - 関連テスト: なし
     - `_say(text, error=False)`
       - 引数: 文章、エラーかどうか
       - 戻り値: なし
@@ -1909,21 +1932,21 @@ GPU割り当てを消費しないよう、「ハードウェアアクセラレ�
     - `_on_file_received(content, filename)`
       - 引数: ファイルの中身とファイル名
       - 戻り値: なし
-      - 目的: ファイルの構造を読み込んで表示する(`.inp` は電荷・多重度も使う)
+      - 目的: ファイルの構造を読み込んで表示する(`.inp` は電荷・多重度も使う)。読み込めたときだけ、ダウンロード名の入力欄に、ファイル名から拡張子を除いた文字列を入れる(プレースホルダーは変えない)
       - 呼出先: `gui.inputs.read_uploaded_structure`、`common_backend.gamess_input.parse_gamess_input`、`BuilderPanel._say`、`BuilderPanel._store_values`、`BuilderPanel._show_values`、`BuilderPanel._render`
       - 呼出元: `BuilderPanel.__init__`（コールバックとして登録）
       - 関連テスト: なし
     - `_on_request(request)`
       - 引数: 操作の辞書
       - 戻り値: 状態の `IPython.display.JSON`
-      - 目的: JavaScriptから呼ばれ、操作を反映する(`measure` は、構造を変えずに選んだ原子の値を返す)
-      - 呼出先: `BuilderPanel._store_values`、`BuilderPanel._show_values`、`BuilderPanel._say`、`gui.builder_view.build_state`
+      - 目的: JavaScriptから呼ばれ、操作を反映する(`measure`は、構造を変えずに数値調整で選んだ原子の値を返す。`measure_selection`は、構造を変えずに、構造選択で選んだ原子(選んだ順の番号)の結合長・結合角・二面角を返す)
+      - 呼出先: `gui.builder_view.measure_selection_response`、`BuilderPanel._store_values`、`BuilderPanel._show_values`、`BuilderPanel._say`、`gui.builder_view.build_state`
       - 呼出元: `BuilderPanel.__init__`（コールバックとして登録）
       - 関連テスト: なし
     - `_file_stem()`
       - 引数: なし
       - 戻り値: ファイル名(拡張子なし)
-      - 目的: 入力欄の名前を安全な形にする(空欄は既定の名前)
+      - 目的: 入力欄の名前を安全な形にする(空欄はプレースホルダーと同じ既定の名前)
       - 呼出先: `gui.outputs.sanitize_filename_stem`
       - 呼出元: `BuilderPanel._on_apply_clicked`、`BuilderPanel._on_download_clicked`
       - 関連テスト: なし
@@ -1965,7 +1988,7 @@ GPU割り当てを消費しないよう、「ハードウェアアクセラレ�
     - 戻り値: 原子・結合などの辞書
     - 目的: JavaScriptに渡す状態を作る
     - 呼出先: `gui.plot_common.base_sphere_radius`
-    - 呼出元: `gui.builder_screen.BuilderPanel._on_request`、`gui.builder_screen.BuilderPanel._render`、`gui.builder_screen.render_structure_preview`
+    - 呼出元: `gui.builder_screen.BuilderPanel._on_request`、`gui.builder_screen.BuilderPanel._render`、`gui.builder_screen.StructurePreview.render`
     - 関連テスト: `tests/test_builder_screen.py`
 
   - `render_builder_view(state, callback_name, element_symbols, default_element, auto_hydrogen=False, descriptions=None, show_symbols=True, width=500, height=400)`
@@ -1977,13 +2000,22 @@ GPU割り当てを消費しないよう、「ハードウェアアクセラレ�
     - 呼出元: `gui.builder_screen.BuilderPanel._render`
     - 関連テスト: `tests/test_builder_screen.py`
 
-  - `render_structure_view(state, width=500, height=400)`
-    - 引数: 状態、大きさ
+  - `render_structure_view(state, width=500, height=400, callback_name=None)`
+    - 引数: 状態、大きさ、選んだ原子の数値を求めるコールバックの登録名(省略すると、1個選んだときの元素とラベルだけを表示)
     - 戻り値: py3Dmolのview
-    - 目的: ビルダーと同じ見た目の表示専用viewを作る(元素記号と結合次数を表示。原子ごとの電荷は表示しない)
-    - 呼出先: `_view`
-    - 呼出元: `gui.builder_screen.render_structure_preview`
-    - 関連テスト: なし
+    - 目的: ビルダーと同じ見た目の表示専用viewを作る(元素記号と結合次数を表示。原子ごとの電荷は表示しない。原子は、Shift/Ctrl/Command+クリックで複数選択できる)
+    - 技術選定・例外: コールバック名が英数字とアンダースコア以外なら ValueError
+    - 呼出先: `gui.colab_widgets.check_safe_id`、`_view`
+    - 呼出元: `gui.builder_screen.StructurePreview.render`
+    - 関連テスト: `tests/test_builder_screen.py`
+
+  - `measure_selection_response(coords, indices)`
+    - 引数: 全原子の座標[Å]、選んだ原子の番号(0始まり。選んだ順)
+    - 戻り値: `{"measure": {"kind": 種類, "value": 値} または None, "error": エラー文}`
+    - 目的: 選んだ原子の結合長(2個)・結合角(3個。2番目が頂点)・二面角(4個)を求めて、JavaScriptに返す辞書にする。2〜4個以外では`measure`を`None`(エラーなし)にする。求められないとき(原子が同じ位置・一直線上・範囲外・重複など)や、リストでない引数は、`measure`を`None`にして、理由を`error`に入れる
+    - 呼出先: `common_backend.geometry.measure_selection`
+    - 呼出元: `gui.builder_screen.BuilderPanel._on_request`、`gui.builder_screen.StructurePreview._on_request`
+    - 関連テスト: `tests/test_builder_screen.py`
 
   - `_view(config, width, height)`
     - 引数: 設定の辞書、大きさ
@@ -1991,7 +2023,7 @@ GPU割り当てを消費しないよう、「ハードウェアアクセラレ�
     - 目的: `builder_editor.js` を追記したviewを作る。内部補助関数
     - 呼出先: なし
     - 呼出元: `render_builder_view`、`render_structure_view`
-    - 関連テスト: `tests/test_plot_common.py`
+    - 関連テスト: `tests/test_builder_screen.py`
 
 - `colab_widgets.py`
 
@@ -2022,7 +2054,7 @@ GPU割り当てを消費しないよう、「ハードウェアアクセラレ�
     - 戻り値: Colab では一意なコールバック名、それ以外は `None`
     - 目的: `google.colab.output.register_callback` を安全に隠蔽する
     - 呼出先: なし
-    - 呼出元: `gui.builder_screen.BuilderPanel.__init__`、`gui.parts.EnergyStructureViewer.__init__`、`gui.parts.StructureFileInput.__init__`
+    - 呼出元: `gui.builder_screen.BuilderPanel.__init__`、`gui.builder_screen.StructurePreview.__init__`、`gui.parts.EnergyStructureViewer.__init__`、`gui.parts.StructureFileInput.__init__`
     - 関連テスト: なし
 
   - `check_safe_id(value: str, label: str) -> str`
@@ -2030,7 +2062,7 @@ GPU割り当てを消費しないよう、「ハードウェアアクセラレ�
     - 戻り値: 検証済みの識別子
     - 目的: JavaScript に埋め込む識別子を英数字とアンダースコアに限定し、注入を防ぐ
     - 呼出先: なし
-    - 呼出元: `gui.builder_view.render_builder_view`、`build_drop_zone_html`、`gui.energy_plot.build_energy_plot_html`、`gui.plot_common.make_atoms_selectable`
+    - 呼出元: `gui.builder_view.render_builder_view`、`gui.builder_view.render_structure_view`、`build_drop_zone_html`、`gui.energy_plot.build_energy_plot_html`
     - 関連テスト: `tests/test_colab_widgets.py`、`tests/test_energy_plot.py`
 
   - `parse_dropped_payload(payload: dict, allowed_extensions = ALLOWED_STRUCTURE_EXTENSIONS, max_bytes: int = MAX_DROPPED_FILE_BYTES) -> tuple[str, bytes]`
@@ -2301,33 +2333,33 @@ GPU割り当てを消費しないよう、「ハードウェアアクセラレ�
     - 呼出元: `EnergyStructureViewer.__init__`（コールバックとして登録）
     - 関連テスト: なし
 
-  - `EnergyStructureViewer(callback_prefix: str = "qchem_plot", step_label = None)`
-    - 引数: Colab コールバック接頭辞、任意の構造表示ラベル生成関数
+  - `EnergyStructureViewer(callback_prefix: str = "qchem_plot", step_label = None, structure_renderer = None)`
+    - 引数: Colab コールバック接頭辞、任意の構造表示ラベル生成関数、任意の構造表示を作る関数（元素記号、Å 座標から view を作る）
     - 戻り値: `widget` 属性でグラフ、スライダー、3D 表示を公開する部品
-    - 目的: エネルギー点、スライダー、対応構造を同期する。構造表示の原子をクリックして選ぶと（Colab のみ）、結合距離（2 原子）・結合角（3 原子。2 番目に選んだ原子が頂点）・二面角（4 原子。選んだ順に 1-2-3-4）を、構造表示の直下に、選んだ順の元素記号を添えた数値（例: `H-S-H: 結合角 92.31°`）だけで表示する。選択済みの原子の再クリックでその原子だけ、原子のない場所のクリックで全ての選択を解除する。表示する構造を切り替えたときも、選択を解除する
-    - 技術選定: SVG のクリック連携とスライダーの双方を提供し、通信失敗時も構造選択を可能にする。原子の選択は、グラフの点のクリックとは別の Colab コールバック（接頭辞 + `_atoms`）で受ける。数値の計算は `common_backend.geometry`（Python 側）で行い、JavaScript はクリックと強調表示だけを担当する
-    - 呼出先: `default_step_label`（コールバックとして登録）、`EnergyStructureViewer._on_slider_changed`（コールバックとして登録）、`gui.colab_widgets.register_callback`、`EnergyStructureViewer._on_plot_clicked`（コールバックとして登録）、`EnergyStructureViewer._on_atoms_selected`（コールバックとして登録）
+    - 目的: エネルギー点、スライダー、対応構造を同期する。構造表示は `structure_renderer` で作る（画面は、原子を選択でき、結合長・結合角・二面角を表示する `gui.builder_screen.StructurePreview.render` を渡す。省略すると、原子を選択できない `plot_common.render_single_structure`）。表示する構造を切り替えると、表示が作り直されるため、原子の選択も解除される
+    - 技術選定: SVG のクリック連携とスライダーの双方を提供し、通信失敗時も構造選択を可能にする。原子の選択と数値の表示は、渡された表示が行う（`gui/parts.py` は `builder_backend` を呼び出せないため、結合の推定を含む表示は、呼び出し側から渡す）。以前は、この部品が原子の選択用のコールバックと数値の表示欄を持っていた
+    - 呼出先: `default_step_label`（コールバックとして登録）、`EnergyStructureViewer._on_slider_changed`（コールバックとして登録）、`gui.colab_widgets.register_callback`、`EnergyStructureViewer._on_plot_clicked`（コールバックとして登録）
     - 呼出元: `gui.pyscf_screen.build_app`、`gui.uma_screen.build_app`
     - 関連テスト: `tests/test_gui_parts.py`
     - `show(result) -> None`
       - 引数: `energies` と `coords_history` を持つ最適化結果
       - 戻り値: なし
       - 目的: 対応するエネルギー・座標だけを UI に反映する
-      - 呼出先: `EnergyStructureViewer._clear_measurement`、`EnergyStructureViewer._draw_energy_plot`、`EnergyStructureViewer._show_structure_at_step`
+      - 呼出先: `EnergyStructureViewer._draw_energy_plot`、`EnergyStructureViewer._show_structure_at_step`
       - 呼出元: `gui.pyscf_screen.build_app`、`gui.uma_screen.build_app`
       - 関連テスト: なし
     - `reset() -> None`
       - 引数: なし
       - 戻り値: なし
-      - 目的: 前回の結果（グラフ・構造・スライダー・保持している結果・原子の選択から求めた数値）を消す。新しい計算を始めるときに呼ぶ
-      - 呼出先: `EnergyStructureViewer._clear_measurement`
+      - 目的: 前回の結果（グラフ・構造・スライダー・保持している結果）を消す。新しい計算を始めるときに呼ぶ
+      - 呼出先: なし
       - 呼出元: `gui.pyscf_screen.build_app`、`gui.uma_screen.build_app`
       - 関連テスト: なし
     - `_show_structure_at_step(step_index: int) -> None`
       - 引数: 表示するステップの番号
       - 戻り値: なし
-      - 目的: そのステップの構造を、見出し（相対エネルギーなど）つきで 3D 表示する内部処理。原子の選択から求めた数値を消し、Colab では、原子をクリックして選べる構造を表示する
-      - 呼出先: `EnergyStructureViewer._clear_measurement`、`common_backend.energy.HARTREE_TO_KCAL_MOL`（定数）、`gui.plot_common.render_single_structure`
+      - 目的: そのステップの構造を、見出し（相対エネルギーなど）つきで 3D 表示する内部処理。表示は、`structure_renderer`（省略時は `plot_common.render_single_structure`）で作る
+      - 呼出先: `gui.plot_common.render_single_structure`（コールバックとして登録）、`common_backend.energy.HARTREE_TO_KCAL_MOL`（定数）
       - 呼出元: `EnergyStructureViewer._on_plot_clicked`、`EnergyStructureViewer._on_slider_changed`、`EnergyStructureViewer.show`
       - 関連テスト: なし
     - `_draw_energy_plot(selected_index: int) -> None`
@@ -2350,27 +2382,6 @@ GPU割り当てを消費しないよう、「ハードウェアアクセラレ�
       - 目的: グラフ上の点のクリックを受けて、スライダーを動かし、その構造を表示する内部イベント処理。失敗したときは、スライダーを使うよう案内するメッセージを出す
       - 呼出先: `EnergyStructureViewer._show_structure_at_step`
       - 呼出元: `EnergyStructureViewer.__init__`（コールバックとして登録）
-      - 関連テスト: なし
-    - `_clear_measurement() -> None`
-      - 引数: なし
-      - 戻り値: なし
-      - 目的: 構造表示の直下の数値を消し、表示中の座標と元素記号を忘れる内部処理
-      - 呼出先: なし
-      - 呼出元: `EnergyStructureViewer._show_structure_at_step`、`EnergyStructureViewer.reset`、`EnergyStructureViewer.show`
-      - 関連テスト: なし
-    - `_on_atoms_selected(indices: list[int]) -> None`
-      - 引数: 選択された原子の番号（0 始まり。選択した順。Colab の JavaScript から渡される）
-      - 戻り値: なし（Colab のコールバックとして、結果を返す）
-      - 目的: 構造表示の原子の選択を受けて、結合距離・結合角・二面角を求め、構造表示の直下に出す内部イベント処理。数値の前に、選んだ順の元素記号を添える（例: `H-S-H: 結合角 92.31°`）。選択が 2・3・4 個以外のときは、何も表示しない。求められないとき（原子が同じ位置・一直線上など）は、その理由を表示する。結果の表示前（`show` の前、`reset` の後）や、形式の違う引数は、無視する
-      - 呼出先: `common_backend.geometry.measure_selection`、`EnergyStructureViewer._measurement_html`
-      - 呼出元: `EnergyStructureViewer.__init__`（コールバックとして登録）
-      - 関連テスト: なし
-    - `_measurement_html(measured, labels) -> str`
-      - 引数: `common_backend.geometry.measure_selection` の結果（種類と値の組、または `None`）、選んだ順の元素記号のリスト
-      - 戻り値: 表示する HTML（先頭に、選んだ順の元素記号をハイフンでつないだものと、コロンを付ける。例: `H-S-H: 結合角 92.31°`。結合距離は小数 3 桁の Å、結合角は小数 2 桁の°、二面角は符号つきで小数 2 桁の°）。`None` のときは空の文字列
-      - 目的: 求めた数値を、元素記号つきの 1 行の文字列にする内部補助関数（静的メソッド）
-      - 呼出先: `common_backend.geometry.DISTANCE`（定数）、`common_backend.geometry.ANGLE`（定数）
-      - 呼出元: `EnergyStructureViewer._on_atoms_selected`
       - 関連テスト: なし
 
   - `VibrationViewer()`
@@ -2426,7 +2437,7 @@ GPU割り当てを消費しないよう、「ハードウェアアクセラレ�
 
 - `plot_common.py`
 
-  py3Dmol による、計算エンジン非依存の可視化部品（構造・振動アニメーション・原子電荷の色分け）と、原子電荷の HTML の表。引数は、PySCF の Mole などではなく、元素記号・座標・電荷のプレーンな値に限る。エネルギー収束グラフは `gui.energy_plot.build_energy_plot_html` が自前の SVG で描く。原子電荷の関数は、PySCF の Mole などに依存しない。構造表示では、原子をクリックして選択する JavaScript を追加できる（`make_atoms_selectable`）。
+  py3Dmol による、計算エンジン非依存の可視化部品（構造・振動アニメーション・原子電荷の色分け）と、原子電荷の HTML の表。引数は、PySCF の Mole などではなく、元素記号・座標・電荷のプレーンな値に限る。エネルギー収束グラフは `gui.energy_plot.build_energy_plot_html` が自前の SVG で描く。原子電荷の関数は、PySCF の Mole などに依存しない。原子を選択できる構造表示は、このモジュールではなく `gui.builder_screen.StructurePreview`（`builder_editor.js` の表示専用モード）が作る。
 
   - `base_sphere_radius(symbol)`
     - 引数: 元素記号
@@ -2436,21 +2447,12 @@ GPU割り当てを消費しないよう、「ハードウェアアクセラレ�
     - 呼出元: `gui.builder_view.build_state`
     - 関連テスト: なし
 
-  - `make_atoms_selectable(view, callback_name: str) -> py3Dmol.view`
-    - 引数: 構造（`addModel`）を追加し終えた py3Dmol のビュー、選択を渡す Colab コールバックの登録名
-    - 戻り値: 同じビュー
-    - 目的: ビューの原子を、クリックで選択できるようにする。原子のクリックで選択、再クリックでその原子だけ解除、原子のない場所のクリックで全解除（ドラッグはクリックとして扱わない）。選択中の原子は橙色で強調する。選択が変わるたびに、選択した順の原子の番号（0 始まり。3Dmol.js の `atom.index`）を、コールバックに渡す
-    - 技術選定: py3Dmol は、JavaScript の関数を引数に渡せない（文字列として引用符で囲まれる）ため、ビューの `startjs` に、スクリプトを直接追記する。Python 側へは、`gui.energy_plot` の点のクリックと同じ `google.colab.kernel.invokeFunction` で渡す
-    - 呼出先: `gui.colab_widgets.check_safe_id`
-    - 呼出元: `render_single_structure`
-    - 関連テスト: `tests/test_plot_common.py`
-
-  - `render_single_structure(symbols, coords, width: int = 500, height: int = 400, atom_callback_name: str | None = None) -> py3Dmol.view`
-    - 引数: 元素記号、Å 座標、表示サイズ、原子の選択を渡す Colab コールバックの登録名（省略すると、原子は選択できない）
+  - `render_single_structure(symbols, coords, width: int = 500, height: int = 400) -> py3Dmol.view`
+    - 引数: 元素記号、Å 座標、表示サイズ
     - 戻り値: 1 構造の 3D ビュー
-    - 目的: 選択した最適化ステップを表示する。`atom_callback_name` を指定すると、原子をクリックして選択できる
-    - 呼出先: `make_atoms_selectable`
-    - 呼出元: `gui.builder_screen.BuilderPanel._render`、`gui.parts.EnergyStructureViewer._show_structure_at_step`、`gui.parts.StructureFileInput._update_preview`
+    - 目的: 1 構造を、原子を選択できない簡易な表示（ball and stick）で作る。原子を選択でき、結合長・結合角・二面角を表示する構造表示は、`gui.builder_screen.StructurePreview` が作る
+    - 呼出先: なし
+    - 呼出元: `gui.builder_screen.BuilderPanel._render`、`gui.parts.EnergyStructureViewer._show_structure_at_step`（コールバックとして登録）、`gui.parts.StructureFileInput._update_preview`
     - 関連テスト: `tests/test_gui_parts.py`、`tests/test_plot_common.py`
 
   - `render_vibration(symbols, final_coords, frequencies_cm1, normal_modes, mode_index: int = 0, amplitude: float = 0.6, n_frames: int = 20, width: int = 500, height: int = 400) -> tuple[py3Dmol.view, str]`
@@ -2512,7 +2514,7 @@ GPU割り当てを消費しないよう、「ハードウェアアクセラレ�
     - 戻り値: 完成した PySCF GUI
     - 目的: YAML 設定から画面を構成し(「①」の直前に構造ビルダーを置く。`.inp` と構造ビルダーの電荷・多重度は入力欄に反映する)、実行ボタンで `pyscf_backend.pipeline.run_calculation` を呼び、結果を可視化・ダウンロードへ接続する。実行ボタンは、計算中は無効化して二重実行を防ぐ。計算の開始時に、前回の結果の表示（グラフ・振動アニメーション・分子軌道・原子電荷・ダウンロード）をすべて消す
     - 技術選定: GUI は薄いエントリーポイントに留め、再利用可能な画面部品・計算部品を分離する
-    - 呼出先: `common_backend.config_loader.load_yaml`、`common_backend.version.__version__`（定数）、`gui.parts.ChargeInput`、`gui.parts.MultiplicityInput`、`gui.builder_screen.ConditionSync`、`gui.parts.StructureFileInput`、`gui.builder_screen.ConditionSync.on_input_file`（コールバックとして登録）、`gui.builder_screen.render_structure_preview`（コールバックとして登録）、`gui.parts.StructureFileInput.set_file`、`gui.builder_screen.ConditionSync.apply_built`、`gui.builder_screen.BuilderPanel`、`gui.parts.dropdown_from_list`、`gui.parts.EnergyStructureViewer`、`gui.parts.VibrationViewer`、`gui.parts.DownloadPanel`、`gui.parts.EnergyStructureViewer.reset`、`gui.parts.VibrationViewer.reset`、`gui.parts.DownloadPanel.reset`、`pyscf_backend.analysis_pyscf.orbital_choices`、`pyscf_backend.visualizer_pyscf.render_orbital`、`gui.plot_common.render_charges`、`pyscf_backend.analysis_pyscf.compute_mulliken_charges`、`gui.plot_common.atomic_charges_table_html`、`gui.parts.ChargeInput.value`（属性として参照）、`gui.parts.MultiplicityInput.value`（属性として参照）、`gui.parts.StructureFileInput.read`、`gui.inputs.load_uploaded_structure`、`pyscf_backend.pipeline.CalculationSettings`、`pyscf_backend.pipeline.run_calculation`、`gui.parts.EnergyStructureViewer.show`、`gui.parts.VibrationViewer.setup`、`gui.parts.DownloadPanel.show`、`gui.outputs.xyz_download_items`、`gui.outputs.default_download_stem`、`common_backend.io_reader.StructureError`（例外の捕捉）、`pyscf_backend.engine.SCFConvergenceError`（例外の捕捉）
+    - 呼出先: `common_backend.config_loader.load_yaml`、`common_backend.version.__version__`（定数）、`gui.parts.ChargeInput`、`gui.parts.MultiplicityInput`、`gui.builder_screen.ConditionSync`、`gui.builder_screen.StructurePreview`、`gui.parts.StructureFileInput`、`gui.builder_screen.ConditionSync.on_input_file`（コールバックとして登録）、`gui.builder_screen.StructurePreview.render_structure`（コールバックとして登録）、`gui.parts.StructureFileInput.set_file`、`gui.builder_screen.ConditionSync.apply_built`、`gui.builder_screen.BuilderPanel`、`gui.parts.dropdown_from_list`、`gui.parts.EnergyStructureViewer`、`gui.builder_screen.StructurePreview.render`（コールバックとして登録）、`gui.parts.VibrationViewer`、`gui.parts.DownloadPanel`、`gui.parts.EnergyStructureViewer.reset`、`gui.parts.VibrationViewer.reset`、`gui.parts.DownloadPanel.reset`、`pyscf_backend.analysis_pyscf.orbital_choices`、`pyscf_backend.visualizer_pyscf.render_orbital`、`gui.plot_common.render_charges`、`pyscf_backend.analysis_pyscf.compute_mulliken_charges`、`gui.plot_common.atomic_charges_table_html`、`gui.parts.ChargeInput.value`（属性として参照）、`gui.parts.MultiplicityInput.value`（属性として参照）、`gui.parts.StructureFileInput.read`、`gui.inputs.load_uploaded_structure`、`pyscf_backend.pipeline.CalculationSettings`、`pyscf_backend.pipeline.run_calculation`、`gui.parts.EnergyStructureViewer.show`、`gui.parts.VibrationViewer.setup`、`gui.parts.DownloadPanel.show`、`gui.outputs.xyz_download_items`、`gui.outputs.default_download_stem`、`common_backend.io_reader.StructureError`（例外の捕捉）、`pyscf_backend.engine.SCFConvergenceError`（例外の捕捉）
     - 呼出元: `ColabApp.ipynb`
     - 関連テスト: なし
 
@@ -2525,7 +2527,7 @@ GPU割り当てを消費しないよう、「ハードウェアアクセラレ�
     - 戻り値: 完成した UMA GUI
     - 目的: 実行ボタンで `uma_backend.uma_pipeline.run_calculation` を呼び、結果を可視化・ダウンロードへ接続する。実行ボタンは、計算中は無効化して二重実行を防ぐ。計算の開始時に、前回の結果の表示（グラフ・振動アニメーション・ダウンロード）をすべて消す
     - 技術選定: トークンは GUI で保持せず環境変数だけから読むため、ノートブック保存時の漏えいを避ける
-    - 呼出先: `common_backend.config_loader.load_yaml`、`common_backend.version.__version__`（定数）、`gui.parts.ChargeInput`、`gui.parts.MultiplicityInput`、`gui.builder_screen.ConditionSync`、`gui.parts.StructureFileInput`、`gui.builder_screen.ConditionSync.on_input_file`（コールバックとして登録）、`gui.builder_screen.render_structure_preview`（コールバックとして登録）、`gui.parts.StructureFileInput.set_file`、`gui.builder_screen.ConditionSync.apply_built`、`gui.builder_screen.BuilderPanel`、`gui.parts.dropdown_from_list`、`gui.parts.EnergyStructureViewer`、`gui.parts.VibrationViewer`、`gui.parts.DownloadPanel`、`gui.parts.EnergyStructureViewer.reset`、`gui.parts.VibrationViewer.reset`、`gui.parts.DownloadPanel.reset`、`gui.parts.ChargeInput.value`（属性として参照）、`gui.parts.MultiplicityInput.value`（属性として参照）、`gui.parts.StructureFileInput.read`、`gui.inputs.load_uploaded_structure`、`uma_backend.uma_pipeline.CalculationSettings`、`uma_backend.uma_pipeline.run_calculation`、`gui.parts.EnergyStructureViewer.show`、`gui.parts.VibrationViewer.setup`、`gui.parts.DownloadPanel.show`、`gui.outputs.xyz_download_items`、`gui.outputs.default_download_stem`、`common_backend.io_reader.StructureError`（例外の捕捉）、`uma_backend.uma_hf.UmaSetupError`（例外の捕捉）
+    - 呼出先: `common_backend.config_loader.load_yaml`、`common_backend.version.__version__`（定数）、`gui.parts.ChargeInput`、`gui.parts.MultiplicityInput`、`gui.builder_screen.ConditionSync`、`gui.builder_screen.StructurePreview`、`gui.parts.StructureFileInput`、`gui.builder_screen.ConditionSync.on_input_file`（コールバックとして登録）、`gui.builder_screen.StructurePreview.render_structure`（コールバックとして登録）、`gui.parts.StructureFileInput.set_file`、`gui.builder_screen.ConditionSync.apply_built`、`gui.builder_screen.BuilderPanel`、`gui.parts.dropdown_from_list`、`gui.parts.EnergyStructureViewer`、`gui.builder_screen.StructurePreview.render`（コールバックとして登録）、`gui.parts.VibrationViewer`、`gui.parts.DownloadPanel`、`gui.parts.EnergyStructureViewer.reset`、`gui.parts.VibrationViewer.reset`、`gui.parts.DownloadPanel.reset`、`gui.parts.ChargeInput.value`（属性として参照）、`gui.parts.MultiplicityInput.value`（属性として参照）、`gui.parts.StructureFileInput.read`、`gui.inputs.load_uploaded_structure`、`uma_backend.uma_pipeline.CalculationSettings`、`uma_backend.uma_pipeline.run_calculation`、`gui.parts.EnergyStructureViewer.show`、`gui.parts.VibrationViewer.setup`、`gui.parts.DownloadPanel.show`、`gui.outputs.xyz_download_items`、`gui.outputs.default_download_stem`、`common_backend.io_reader.StructureError`（例外の捕捉）、`uma_backend.uma_hf.UmaSetupError`（例外の捕捉）
     - 呼出元: `ColabApp_UMA.ipynb`
     - 関連テスト: なし
 
@@ -3131,7 +3133,7 @@ YAML に選択肢と既定値を置き、既存パイプライン内の手法・
 
 - `test_builder_screen.py`
 
-	対象: `gui.builder_screen`・`gui.builder_view`(ファイル読込、操作の反映、「①」への設定、ダウンロード、JavaScriptの構文)。ブラウザ上のクリック・ドラッグは対象外で、Colab実機で確認する。
+	対象: `gui.builder_screen`・`gui.builder_view`・`gui.builder_editor.js`(ファイル読込、ダウンロード名の既定(アップロードしたファイル名から拡張子を除いた名前。読み込めないときは変えない。プレースホルダーは`input`のまま)、操作の反映、「①」への設定、ダウンロード、JavaScriptの構文)。選んだ原子の数値は、`BuilderPanel`の`measure_selection`(2・3・4個、構造が変わらないこと、求められない選択の説明)、`StructurePreview`(結合の推定、コールバック名の受け渡し、2・3・4個の結合長・結合角・二面角と符号、2・3・4個以外、求められない配置・範囲外・重複の説明、最後に作った表示の座標を使うこと、表示前や別の種類の要求の無視、Colab以外ではコールバックなし)、`measure_selection_response`で確認する。nodeがあれば、`builder_editor.js`を、DOM・3Dmol.js・Colabのコールバックの代用品で動かして、原子の選択から数値の表示までの流れ(表示専用: クリックで1個・Shift/Ctrl/Commandで追加と解除・何もない場所で全解除・5個以上は何も出さない・エラーは赤字。構造選択: 1個ずつ選んだ場合の表示)を確認する。実際のブラウザ・3Dmol.jsでのクリック・ドラッグ(当たり判定)は対象外で、Colab実機で確認する。
 
 - `test_gamess_input.py`
 
@@ -3191,7 +3193,7 @@ YAML に選択肢と既定値を置き、既存パイプライン内の手法・
 
 - `test_gui_parts.py`
 
-	対象: `gui.parts.dropdown_from_list`; `StructureFileInput.__init__`, `_on_file_dropped`, `_on_upload_changed`, `read`; `EnergyStructureViewer.__init__`, `show`, `_show_structure_at_step`, `_draw_energy_plot`, `_on_slider_changed`, `_on_plot_clicked`, `_clear_measurement`, `_on_atoms_selected`, `_measurement_html`; `VibrationViewer.__init__`, `setup`, `_on_button_clicked`; `DownloadPanel.__init__`, `show`; `ChargeInput.__init__`, `_on_text_changed`, `_step`; `MultiplicityInput.__init__`, `value`。Colab／非 Colab 入力、SVG コールバック、エネルギーと座標の対応、スライダー同期、描画失敗表示、振動モード、ダウンロード名と再描画、電荷入力の整形・無効値の巻き戻し・±1 ボタン、多重度入力の値の取得を検証する。構造表示の原子の選択（`TestAtomMeasurement`）として、選択用のコールバックがグラフのクリックとは別に登録されること、構造の描画にそのコールバック名が渡されること、2・3・4 原子で結合距離・結合角（2 番目が頂点）・二面角（符号つき。選択順に従う）が、選んだ順の元素記号つきで直下に出ること、0・1・5 個以上では何も出ないこと、求められない配置・範囲外や重複した番号の説明、表示する構造の切替・グラフの点のクリック・新しい結果の表示・`reset` で数値が消えること、`show` の前や `reset` の後・形式の違う引数が無視されること、Colab 以外では原子を選択できないこと（`TestAtomMeasurementOutsideColab`）を検証する。 受け取った構造の自動表示（ドロップ・ボタン、概要、読み込めない内容の説明、表示の失敗がファイルの受取りを妨げないこと）、`EnergyStructureViewer`・`VibrationViewer`・`DownloadPanel` の `reset`、`VibrationViewer.setup` による前回のアニメーションの消去も検証する。
+	対象: `gui.parts.dropdown_from_list`; `StructureFileInput.__init__`, `_on_file_dropped`, `_on_upload_changed`, `read`; `EnergyStructureViewer.__init__`, `show`, `_show_structure_at_step`, `_draw_energy_plot`, `_on_slider_changed`, `_on_plot_clicked`; `VibrationViewer.__init__`, `setup`, `_on_button_clicked`; `DownloadPanel.__init__`, `show`; `ChargeInput.__init__`, `_on_text_changed`, `_step`; `MultiplicityInput.__init__`, `value`。Colab／非 Colab 入力、SVG コールバック、エネルギーと座標の対応、スライダー同期、描画失敗表示、振動モード、ダウンロード名と再描画、電荷入力の整形・無効値の巻き戻し・±1 ボタン、多重度入力の値の取得を検証する。構造表示は、渡された関数（`structure_renderer`）で作ること（元素記号と、表示するステップの座標が渡ること、ステップの切替で作り直されること、省略時は原子を選択できない既定の表示になること、原子の選択用のコールバックを部品が登録しないこと。`TestEnergyStructureViewerRenderer`）を検証する。受け取った構造の自動表示（ドロップ・ボタン、概要、読み込めない内容の説明、表示の失敗がファイルの受取りを妨げないこと）、`EnergyStructureViewer`・`VibrationViewer`・`DownloadPanel` の `reset`、`VibrationViewer.setup` による前回のアニメーションの消去も検証する。
 Colab では、ファイル選択ボタンが画面に置かれていないこと（ドロップ領域だけ）、説明文が「枠をクリック」を案内すること、最後にドロップしたファイルが使われることを、Colab 以外では、ファイル選択ボタンが最初のウィジェットで、選んだファイルの読込み・構造の表示が動くことを検証する。最適化結果・振動数解析の結果は、実物の共通のクラス（`common_backend.optimization.OptimizationResult`・`common_backend.vibration.FrequencyResult`）で作る（`gui` は計算エンジンのパッケージを使わないため、親クラスを使う）。
 
 - `test_io_reader.py`
@@ -3216,7 +3218,7 @@ Colab では、ファイル選択ボタンが画面に置かれていないこ�
 
 - `test_plot_common.py`
 
-	対象: `gui.plot_common.atomic_charges_table_html`, `_charge_gradient_color`, `add_atom_charge_labels`, `add_atom_charge_spheres`, `render_charges`, `make_atoms_selectable`, `render_single_structure`, `render_vibration`。電荷表の HTML、正・中性・負の色、原子ごとのラベル・球の追加（位置・色・ファンデルワールス半径・電荷による大きさの変化）は、呼び出しを記録するテスト用のクラス（`FakeView`）で検証する。`render_charges`・`render_single_structure`・`render_vibration` は、実物の py3Dmol で `view` を作り、それが組み立てた JavaScript（`startjs`）の呼び出しと引数（球・ラベルの数と色、フレーム数、アニメーションの設定、虚振動のラベル）を検証する。原子のクリック選択（`TestAtomSelectionScript`）は、実物の py3Dmol が組み立てた `startjs` に、`setClickable`・コールバック名・`atom.index` が入っていること、置換漏れがないこと、構造の後に追記されること、危険な名前が拒否されることを検証する。node があれば、3Dmol.js の代わりの簡易な viewer と Colab の代用品で、選択・再クリックでの解除・ドラッグの無視・背景クリックでの全解除（選択が空のときは何も送らない）の動き（Python に渡す番号の並び）を検証する。`plot_common` が計算エンジンのパッケージを import していないことも検証する。ブラウザ上での実際の 3D 表示は、Colab 実機で確認する。py3Dmol が入っていない環境では、それを使うテストだけをスキップする。
+	対象: `gui.plot_common.atomic_charges_table_html`, `_charge_gradient_color`, `add_atom_charge_labels`, `add_atom_charge_spheres`, `render_charges`, `render_single_structure`, `render_vibration`。電荷表の HTML、正・中性・負の色、原子ごとのラベル・球の追加（位置・色・ファンデルワールス半径・電荷による大きさの変化）は、呼び出しを記録するテスト用のクラス（`FakeView`）で検証する。`render_charges`・`render_single_structure`・`render_vibration` は、実物の py3Dmol で `view` を作り、それが組み立てた JavaScript（`startjs`）の呼び出しと引数（球・ラベルの数と色、フレーム数、アニメーションの設定、虚振動のラベル）を検証する。`render_single_structure` が原子を選択するスクリプトを含まないことも検証する（原子を選択できる表示は、`builder_screen.StructurePreview` に統一した）。`plot_common` が計算エンジンのパッケージを import していないことも検証する。ブラウザ上での実際の 3D 表示は、Colab 実機で確認する。py3Dmol が入っていない環境では、それを使うテストだけをスキップする。
 
 - `test_package_layering.py`
 

@@ -5,8 +5,12 @@
  * 構造の変更は、操作の内容を {op: ...} の形で Colab のコールバックに渡し、Python側(builder_backend)で行う。
  * 返ってきた構造で、表示を描き直す。
  *
- * config.readOnly が真の場合は、表示専用(「① 構造ファイルと計算条件」の構造表示)。ボタンを出さず、
- * ドラッグで回転する。
+ * config.readOnly が真の場合は、表示専用(「① 構造ファイルと計算条件」「③ 可視化」の構造表示)。ボタンを出さず、
+ * ドラッグで回転する。原子は、Shift/Ctrl/Command+クリックで複数選択できる。
+ *
+ * 原子を2〜4個選ぶと(構造選択と表示専用)、結合長・結合角・二面角を、元素と原子ラベルを表示する欄に表示する。
+ * 数値の計算は、Python側(config.callback の {op: 'measure_selection', indices: [...]})で行う。
+ * 構造選択では、原子を1個ずつ選んだ場合だけ表示する(長方形・投げ縄で複数の原子を一度に選ぶと、選んだ順が決まらないため)。
  *
  * 視点の操作: Option/Alt+ドラッグで回転、右ドラッグ・Shift+ドラッグで平行移動、ホイールで拡大・縮小。
  * 結合(原子も結合もない場所から)・消しゴム(消しゴム)・電荷・数値調整(通常)・ラベルスワップ・構造選択(通常選択)では、
@@ -43,6 +47,9 @@ function qchemBuilder(viewer, config) {
   Object.keys(highlightStyle).forEach(function (key) { highlightStyle[key].color = '#2bb5ff'; });
   var selectedAtoms = [];
   var selectedBonds = [];                     // [i, j] の配列
+  var orderKnown = true;                      // 選択した原子の順番が決まっているか(複数の原子を一度に選ぶと false)
+  var selectionMeasure = null;                // 選択した原子の {key, kind, value, error}(Pythonからの応答)
+  var measureSeq = 0;                         // 問い合わせの番号(古い応答を捨てるため)
   var picked = {group: [], others: []};       // 数値調整で選んだ原子(グループと、2〜4番目の原子)
   var measured = null;                        // 数値調整の現在の値 {kind, value}
   var swapFirst = null;                       // ラベル入替(交換)で、1番目に選んだ原子
@@ -178,7 +185,8 @@ function qchemBuilder(viewer, config) {
   info.className = 'qchem-builder-info';
   var help = make('div', 'width:' + width + 'px;font:12px sans-serif;color:#666');
   help.textContent = (readOnly ? '回転: ドラッグ' : '回転: Option/Alt+ドラッグ') +
-    ', 平行移動: 右ドラッグ・Shift+ドラッグ, 拡大・縮小: ホイール';
+    ', 平行移動: 右ドラッグ・Shift+ドラッグ, 拡大・縮小: ホイール' +
+    (readOnly ? ', 原子を複数選択: Shift/Ctrl/Command+クリック' : '');
 
   // 元素記号の表示の切り替え
   var options = make('div', 'width:' + width + 'px;font:13px sans-serif;color:#222;background:#fff;margin-top:4px');
@@ -539,15 +547,52 @@ function qchemBuilder(viewer, config) {
     var found = state.bonds.filter(function (b) { return b[0] === pair[0] && b[1] === pair[1]; })[0];
     return found ? found[2] : 1;
   }
-  // 構造選択で原子を1個だけ選んでいる場合に、元素記号と原子ラベル(入力ファイルでの原子の順番)を表示する
+  // 原子の名前(元素記号と原子ラベル。入力ファイルでの原子の順番)
+  function atomName(i) { return state.atoms[i].elem + '(' + (i + 1) + ')'; }
+  // 選択した原子の数値を、表示する文字列にする(例: H(2)-O(1)-H(3): 結合角 104.52°)
+  function measureText(result) {
+    var names = selectedAtoms.map(atomName).join('-');
+    if (result.error) { return result.error; }
+    var v = result.value, text;
+    if (result.kind === 'distance') { text = '結合長 ' + v.toFixed(3) + ' \u00c5'; }
+    else if (result.kind === 'angle') { text = '結合角 ' + v.toFixed(2) + '\u00b0'; }
+    else { text = '二面角 ' + (v >= 0 ? '+' : '') + v.toFixed(2) + '\u00b0'; }
+    return names + ': ' + text;
+  }
+  // 構造選択と表示専用で、原子を1個だけ選んでいる場合は、元素記号と原子ラベルを表示する。
+  // 2〜4個選んでいる場合は、結合長・結合角・二面角を表示する(原子ラベルのスワップでは、1番目に選んだ原子を表示する)。
   function showInfo() {
-    var index = null;
-    if ((readOnly || tool === 'select') && selectedAtoms.length === 1 && !selectedBonds.length) {
-      index = selectedAtoms[0];
-    }
+    var index = null, text = '', failed = false;
+    var selecting = (readOnly || tool === 'select') && !selectedBonds.length;
+    if (selecting && selectedAtoms.length === 1) { index = selectedAtoms[0]; }
     if (tool === 'swap') { index = swapFirst; }
-    info.textContent = index === null ? '' :
-      '元素: ' + state.atoms[index].elem + '\u3000ラベル: ' + (index + 1);
+    if (index !== null) {
+      text = '元素: ' + state.atoms[index].elem + '\u3000ラベル: ' + (index + 1);
+    } else if (selecting && selectionMeasure && selectionMeasure.key === selectedAtoms.join(',')) {
+      text = measureText(selectionMeasure);
+      failed = !!selectionMeasure.error;
+    }
+    info.textContent = text;
+    info.style.color = failed ? '#b42318' : '#222';
+  }
+  // 選択した原子が2〜4個のとき、結合長・結合角・二面角を、Python側に計算させて表示する
+  function updateSelectionMeasure() {
+    selectionMeasure = null;
+    measureSeq += 1;
+    var n = selectedAtoms.length;
+    var active = (readOnly || tool === 'select') && !selectedBonds.length && orderKnown && n >= 2 && n <= 4;
+    var connected = window.google && google.colab && google.colab.kernel && google.colab.kernel.invokeFunction;
+    showInfo();
+    if (!active || !config.callback || !connected) { return; }
+    var indices = selectedAtoms.slice(), key = indices.join(','), seq = measureSeq;
+    google.colab.kernel.invokeFunction(config.callback, [{op: 'measure_selection', indices: indices}], {})
+      .then(function (result) {
+        if (seq !== measureSeq) { return; }   // 選択が変わった後の、古い応答は使わない
+        var data = result.data['application/json'] || {};
+        selectionMeasure = {key: key, kind: data.measure ? data.measure.kind : '',
+                            value: data.measure ? data.measure.value : 0, error: data.error || ''};
+        showInfo();
+      }).catch(function () {});
   }
   function chargeText(q) {
     if (!q) { return ''; }
@@ -744,6 +789,9 @@ function qchemBuilder(viewer, config) {
   function clearSelection() {
     selectedAtoms = [];
     selectedBonds = [];
+    orderKnown = true;
+    selectionMeasure = null;
+    measureSeq += 1;
     picked = {group: [], others: []};
     measured = null;
     swapFirst = null;
@@ -753,15 +801,18 @@ function qchemBuilder(viewer, config) {
   }
   function select(found, keep) {
     if (!keep) { clearSelection(); }
+    var before = selectedAtoms.length;
     found.atoms.forEach(function (i) {
       if (selectedAtoms.indexOf(i) < 0) { selectedAtoms.push(i); }
     });
+    if (selectedAtoms.length - before > 1) { orderKnown = false; }   // 一度に複数の原子を選ぶと、選んだ順が決まらない
     found.bonds.forEach(function (bond) {
       if (!selectedBonds.some(function (b) { return b[0] === bond[0] && b[1] === bond[1]; })) {
         selectedBonds.push(bond);
       }
     });
     applyStyles();
+    updateSelectionMeasure();
   }
   function erase(found) {
     if (found.atoms.length || found.bonds.length) {
@@ -802,7 +853,9 @@ function qchemBuilder(viewer, config) {
       sendPending();
     } else {
       if (request.op !== 'translate' || next.error) { clearSelection(); }
+      else { selectionMeasure = null; measureSeq += 1; }   // 平行移動では選択を残すが、座標が変わる
       if (wasEmpty && (request.op === 'undo' || request.op === 'redo')) { fit(); } else { rebuild(); }
+      if (request.op === 'translate' && !next.error) { updateSelectionMeasure(); }
     }
     if (request.op === 'cleanup' && !next.error) { showToast('構造を自動調整しました'); }
     if (request.op === 'relabel' && next.error) { failure.textContent = '更新に失敗しました'; }
@@ -1026,11 +1079,20 @@ function qchemBuilder(viewer, config) {
     }
   }
 
-  // 表示専用: 原子をクリックすると、その元素と原子ラベルを表示する(何もない場所のクリックで、解除する)
+  // 表示専用: 原子をクリックすると、その原子だけを選ぶ。Shift/Ctrl/Command+クリックで、選択に加える
+  // (選択済みの原子なら、その原子だけ外す)。何もない場所のクリックで、全て解除する
   function finishPreview(g) {
     if (g.moved) { return; }
-    selectedAtoms = g.atom >= 0 ? [g.atom] : [];
+    var keep = g.shift || g.additive;
+    if (g.atom < 0) {
+      if (!keep) { clearSelection(); applyStyles(); }
+      return;
+    }
+    if (!keep) { clearSelection(); selectedAtoms = [g.atom]; }
+    else if (selectedAtoms.indexOf(g.atom) >= 0) { selectedAtoms.splice(selectedAtoms.indexOf(g.atom), 1); }
+    else { selectedAtoms.push(g.atom); }
     applyStyles();
+    updateSelectionMeasure();
   }
 
   // 交換: 2個の原子を順にクリックして、ラベルを入れ替える(一括変更は、右の表で行う)
