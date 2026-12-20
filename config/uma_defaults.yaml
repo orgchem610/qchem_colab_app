@@ -11,6 +11,12 @@ gui_defaults:
 
 uma:
   task_name: "omol"        # UMAのタスク名。分子・ポリマーは "omol"(fairchemのREADMEに基づく)
+  # fairchem-core 2.27.0以降は、推論モードの指定が必須。次のどれかを指定する(uma_engine.INFERENCE_SETTINGS)。
+  #   single_point      : FP32。個々の構造に使え、T4を含む、どのGPU・CPUでも動く(既定)
+  #   single_point_fp64 : FP64。数値の確認用(遅い)
+  #   md / md_high_precision : UMA Nitro。A100・H100・H200・GB200・GB300のGPUだけで動く。同じ系のMD・緩和向け
+  #   md_multigpu       : 複数GPUでのMD向け
+  inference_settings: "single_point"
 
 geometry_optimization:
   optimizer: "LBFGS"       # ASEの最適化アルゴリズム名(LBFGS / BFGS / FIRE のいずれか)

@@ -7,13 +7,16 @@ config/uma_defaults.yaml と config/uma_models.yaml のスキーマ(必要な項
 """
 
 import os
+import re
 import sys
 import unittest
 
 sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..")))
 
 from qchem_colab_app.common_backend.config_loader import load_yaml  # noqa: E402
-from qchem_colab_app.uma_backend import uma_optimize  # noqa: E402
+from qchem_colab_app.uma_backend import uma_engine, uma_optimize  # noqa: E402
+
+REPO_ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
 
 
 class TestUmaDefaults(unittest.TestCase):
@@ -36,6 +39,22 @@ class TestUmaDefaults(unittest.TestCase):
 
     def test_task_name_is_set(self):
         self.assertTrue(self.cfg["uma"]["task_name"])
+
+    def test_inference_setting_is_one_fairchem_accepts(self):
+        # fairchem-core 2.27.0以降は、推論モードの指定が必須で、古い名前("default"など)は、このアプリでは使わない
+        self.assertIn(self.cfg["uma"]["inference_settings"], uma_engine.INFERENCE_SETTINGS)
+
+    def test_the_default_inference_setting_runs_on_any_gpu(self):
+        # UMA Nitro(md・md_high_precision)は、A100以上のGPUだけで動く。既定は、T4でも動くモードにする
+        self.assertIn(self.cfg["uma"]["inference_settings"], ("single_point", "single_point_fp64"))
+
+    def test_the_required_fairchem_version_accepts_the_inference_setting_names(self):
+        with open(os.path.join(REPO_ROOT, "requirements-uma.txt"), encoding="utf-8") as f:
+            lines = [ln for ln in f.read().splitlines() if ln.startswith("fairchem-core")]
+        self.assertEqual(len(lines), 1)
+        lower = re.search(r">=\s*(\d+)\.(\d+)", lines[0])
+        self.assertIsNotNone(lower, lines[0])
+        self.assertGreaterEqual((int(lower.group(1)), int(lower.group(2))), (2, 27))
 
     def test_optimizer_settings_are_valid(self):
         opt = self.cfg["geometry_optimization"]
