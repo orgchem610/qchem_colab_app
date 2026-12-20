@@ -73,6 +73,22 @@
 (Hugging Faceのトークンが必要)、GPU(GPU4PySCF・CUDA)、Google Colab実機でのJavaScript連携(ドラッグ&ドロップ・グラフのクリック)は、
 単体テストでは確認できないため、リリース前にColab実機で確認してから、タグを打つ。単体テストで確認できる範囲は`tests/`にある。
 
+### 確認の順序(単体テスト → GitHubへの反映 → Colab実機での動作確認)
+
+利用者は、Colab実機での動作確認を、GitHubにコミットしたあと、GitHub上のノートブックへのリンクから開いて行う
+(「1-b」セルの`BRANCH`に、確認するブランチ名を指定する)。そのため、Claudeは、手順を案内するとき、次の順序を守る。
+
+1. **単体テスト**: 変更を反映したあと、`python3.12 -m unittest discover -s tests -p "test_*.py"`(と、仕様書を変更したときは
+   `python3.12 tests/spec_analysis.py --fix`)を実行して、通ることを確認する。通らなければ、GitHubに反映しない。
+2. **GitHubへの反映**: `feature/名前`にコミットして、`git push origin feature/名前`する。Colabは、GitHubにあるファイルを使うため、
+   pushしないと、Colab実機に変更が届かない。
+3. **Colab実機での動作確認**: GitHub上の`feature/名前`のノートブックへのリンクを開き、「1-b」セルの`BRANCH`を`feature/名前`にして、
+   上から実行する(PySCF版・UMA版のうち、変更に関係する版を確認する。変更が共通の画面部品に及ぶときは、両方)。
+4. 確認が取れたら、`develop`に合流させる(「基本の流れ」の3)。確認で問題が見つかったら、`feature/名前`で直して、1からやり直す。
+
+Claudeが、コミット・pushのコマンドを案内するのは、単体テストが通ったことを、利用者が報告してからにする
+(コマンドは案内に含めてよいが、実行の順序は、上の1→2→3とする)。
+
 ### ローカルの開発環境(利用者のMac)
 
 - OS・CPU: macOS(Darwin)、Apple silicon(arm64)。NVIDIAのGPUはないため、GPU4PySCFは入れていない
@@ -473,7 +489,8 @@ GPU割り当てを消費しないよう、「ハードウェアアクセラレ�
 ### 基本の流れ
 
 1. 作業の開始: `git checkout develop` → `git pull origin develop` → `git checkout -b feature/名前`
-2. `feature/名前`上で、コミットを重ねる(`git add -A` → `git commit -m "..."`)。バックアップのため、`git push origin feature/名前`してよい。
+2. `feature/名前`上で、コミットを重ねる(`git add -A` → `git commit -m "..."`)。単体テストが通ったら、`git push origin feature/名前`する
+   (Colab実機での動作確認には、pushが必要。詳しくは「開発・動作確認の進め方」の「確認の順序」)。
 3. 動作確認(Colab実機を含む)が取れたら、`develop`に合流させて削除する(`--no-ff`で、合流専用のコミットを必ず1つ作る)。
    ```
    git checkout develop
