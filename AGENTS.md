@@ -23,6 +23,14 @@
 - ソースコードを変更するときは、同時に、このファイル末尾の「仕様書」(各モジュールと関数の仕様[引数・戻り値・目的・呼出先・呼出元]・
   テストの対象)、上の「ディレクトリ構成」、`README.md`も更新する(`README.md`は利用者向けの内容だけ。
   実装に関するメモは、このファイルに書く)。仕様書の書き方は、「仕様(モジュールと関数)」の冒頭を参照する。
+- **変更に必要なファイルは、次の手順で洗い出す**(Claudeは、利用者にファイルを求める前に、この手順で、必要なものを自分で特定する)。
+  1. 変更するソースファイルの見出し(「仕様」の`- \`ファイル名\``)を探し、そのファイルの各項目の「呼出元」を見る(呼出元が変わる・増えるなら、そのファイルも必要)。
+  2. 同じ項目の「関連テスト」を全部集める(ファイルの関連テスト = 各項目の関連テストの和集合)。逆引きは、「テスト」の節の`対象:`で、
+     そのモジュールの名前を探す。例: `uma_backend/uma_engine.py`は`tests/test_uma_engine.py`・`tests/test_uma_pipeline.py`(設定の`config/uma_defaults.yaml`は`tests/test_uma_config.py`)。
+  3. 設定は、`config/*.yaml`の名前を、仕様の中で探す(`load_yaml("名前.yaml")`の呼出元がある項目)。依存パッケージは、
+     `requirements*.txt`と、`tests/test_requirements.py`。ノートブックは、「呼出元」に`ColabApp*.ipynb`が出る項目と、`tests/test_*notebook*.py`。
+  4. 画面の変更は、`gui/parts.py`・`gui/*_screen.py`の両方と、`tests/test_gui_parts.py`・`tests/fake_gui_env.py`を確認する。
+  5. 洗い出した一覧に、判断の根拠(どの項目の関連テストか)を添えて、利用者に伝える。
 - **修正が必要なテストを探すときは、変更した項目の「関連テスト」を見る**(`python3.12 tests/spec_analysis.py --fix`で、最新にしてから)。
   このリポジトリで定義しているクラス(`Structure`・`FrequencyResult`・`OptimizationResult`など)の代用品には、`SimpleNamespace`ではなく、
   実物のクラスを使う(属性だけを真似る代用品は、属性名の変更や削除が、関連テストから見つからず、テストが古いまま残るため)。
@@ -95,7 +103,7 @@ Claudeが、コミット・pushのコマンドを案内するのは、単体テ�
 - Python: 3.12.15。実行コマンドは`python3.12`(`python3`ではない)
 - 仮想環境: プロジェクトルート直下の`.venv/`(Gitの管理外)。有効にするコマンドは`source .venv/bin/activate`
   (有効にすると、プロンプトの先頭に`(.venv)`が付く)
-- 主なライブラリの版(2026-10-22に確認): ase 3.29.0、fairchem-core 2.23.0、geometric 1.1.1、ipython 9.17.1、ipywidgets 8.1.9、
+- 主なライブラリの版(2026-10-22に確認。fairchem-coreは、`requirements-uma.txt`の下限が2.27になったため、環境を作り直したときに更新される): ase 3.29.0、fairchem-core 2.23.0、geometric 1.1.1、ipython 9.17.1、ipywidgets 8.1.9、
   numpy 2.4.6、py3Dmol 2.5.5、pyscf 2.14.0、PyYAML 6.0.3、scipy 1.18.1、torch 2.13.0。版が変わったら、ここを更新する
   (確認のコマンド: `python3.12 -m pip list`)
 - 単体テストの実行: `python3.12 -m unittest discover -s tests -p "test_*.py"`(1分以内)。仕様書の更新: `python3.12 tests/spec_analysis.py --fix`
@@ -423,6 +431,12 @@ ASEの`VibrationsData.from_2d`との一致を、`tests/test_uma_freq.py`は、AS
 
 - `.com`/`.gjf`/`.pdb`の読み込みに`ase`を使う(`requirements.txt`に下限のみ指定)。`.mol`/`.sdf`は、`rdkit`の追加が必要になるため、未対応。
 - UMA版は、`fairchem-core`・`huggingface_hub`(`requirements-uma.txt`)を使う。PySCF版には影響しない。
+- `fairchem-core`は、2.27.0から、`pretrained_mlip.get_predict_unit`の`inference_settings`の指定が必須になった(省略すると
+  `ValueError`)。このアプリは、`config/uma_defaults.yaml`の`uma.inference_settings`(既定`single_point`。T4を含むどのGPU・CPUでも動く)を、
+  常に渡す。UMA Nitro(`md`・`md_high_precision`)は、A100・H100・H200・GB200・GB300だけで動き、組成が変わらない1つの系の
+  MD・緩和向けのため、既定にしない。`requirements-uma.txt`の下限は、この名前を受け付ける`2.27`にする(古い版は、`single_point`を
+  受け付けない可能性がある)。`fairchem-core`が引数の意味を変えた場合に、「入力内容のエラー」と誤って表示されないよう、
+  `uma_engine.load_predictor`が`ValueError`・`TypeError`を`UmaSetupError`にして、版を添えて知らせる。
 - `requirements.txt`では、`numpy`・`scipy`・`PyYAML`などColab標準のパッケージを`==`で固定しない(Colab既存の版と食い違い、ソースビルドが
   失敗するため)。他のパッケージも、`==`ではなく`>=`で最小版を指定する。ノートブックのインストールセルは、1パッケージずつ
   インストールして、失敗したパッケージを特定できるようにする。
@@ -455,6 +469,14 @@ GPU割り当てを消費しないよう、「ハードウェアアクセラレ�
 
 ## 今後の予定・検討中の事項
 
+- **仕様書に、ファイル単位の関連テストと関連ファイルを自動で集計する**: 現在は、項目ごとの「関連テスト」の和集合を、手順(「作業のルール」)で
+  求めている。`tests/spec_analysis.py`に、ソースファイルごとの「関連テスト」「関連設定(`load_yaml`の名前)」「関連ノートブック」を集計して
+  表示する機能(`python3.12 tests/spec_analysis.py --files uma_backend/uma_engine.py`のような引数)を足し、`tests/test_agents_spec.py`で
+  検査する案。実装の手順は、利用者が`spec_analysis.py`・`test_agents_spec.py`と`tests/`全体をそろえて、別の作業として行う。
+- **Colabのランタイムを、常に最新版で動かす**: 過去のランタイムの版は、公開から1年だけ選べる。ノートブックのランタイム固定
+  (`runtime_version`)をやめ、「現在の実行環境を確認する」セルが、確認済みの実行環境との違い(ランタイムの更新)を検出して知らせる方式に
+  変える。確認済みの実行環境の記録は、`config/`に置き、ランタイムが更新されたら、Colab実機で確認してから、記録を更新する。
+  `feature/colab-latest-runtime`で、ノートブックとそのテストを変更して進める。
 - **PySCF版のノートブックへの対応**: ipywidgetsが8.x系に更新された場合に備えて、UMA版の「II-0」のセルと同様のセルを
   `ColabApp.ipynb`にも追加することを検討する。
 - **2つ目の計算目的を追加するとき**: 上記「新しい計算目的を追加するときの方針」の方式を導入する。
@@ -494,14 +516,17 @@ GPU割り当てを消費しないよう、「ハードウェアアクセラレ�
 3. 動作確認(Colab実機を含む)が取れたら、`develop`に合流させて削除する(`--no-ff`で、合流専用のコミットを必ず1つ作る)。
    ```
    git checkout develop
-   git merge --no-ff feature/名前
+   git merge --no-ff --no-edit feature/名前
    git branch -d feature/名前
    ```
+   `--no-edit`は、合流コミットのメッセージの編集画面(`vim`など)を開かず、自動のメッセージ(`Merge branch 'feature/名前' into develop`)で
+   確定する指定。`git merge`には、必ず`--no-edit`を付ける(`--no-commit`で止めて確認するときを除く)。
 4. `develop`に十分な変更が溜まったら、`main`に合流させてタグを打つ(詳細は、後述の「`main`ブランチへのリリース(マージ)の手順」)。
 
 ### 変更履歴の記録
 
-変更履歴は、`git merge --no-ff`で作られる合流コミットのメッセージと、リリース時のタグメッセージ(`git tag -a vX.Y.Z -m "変更点"`)に書く。
+変更履歴は、`feature/*`上のコミットのメッセージ(何を、なぜ変えたかを書く)と、リリース時のタグメッセージ(`git tag -a vX.Y.Z -m "変更点"`)に書く。
+合流コミットは、`--no-edit`の自動のメッセージで作るため、そこには書かない。
 タグを打ったら、GitHubで、そのタグから「Create a new release」を選び、リリースノートに同じ内容を貼り付ける。`CHANGELOG.md`は使わない(二重管理になるため)。
 
 ### バージョン番号(`__version__`)の更新
@@ -749,7 +774,7 @@ GPU割り当てを消費しないよう、「ハードウェアアクセラレ�
     - 戻り値: パース結果
     - 目的: 設定読込みを一元化し、ファイルが無いときは配置を確認する日本語メッセージの `FileNotFoundError` にする
     - 呼出先: `CONFIG_DIR`（定数）
-    - 呼出元: `gui.builder_screen.BuilderPanel.__init__`、`gui.builder_screen.StructurePreview.render`、`gui.pyscf_screen.build_app`、`gui.uma_screen.build_app`、`pyscf_backend.engine._load_basis`、`pyscf_backend.engine._load_functional`
+    - 呼出元: `gui.builder_screen.BuilderPanel.__init__`、`gui.builder_screen.StructurePreview.render`、`gui.pyscf_screen.build_app`、`gui.uma_screen.build_app`、`pyscf_backend.engine._load_basis`、`pyscf_backend.engine._load_functional`、`uma_backend.uma_engine.load_predictor`
     - 関連テスト: `tests/test_builder_geometry.py`、`tests/test_config.py`、`tests/test_config_loader.py`、`tests/test_gamess_input.py`、`tests/test_pipeline.py`、`tests/test_uma_config.py`
 
 - `cube.py`
@@ -2835,6 +2860,13 @@ FAIR-Chem/UMA を計算エンジンとする機械学習ポテンシャル用パ
 
   UMA（fairchem-core）で計算するための土台。計算デバイスの判定、学習済みモデルの読込み、ASE の Atoms・Calculator の構築を行う。Hugging Face の認証は `uma_hf.py` が担当する。
 
+  - `INFERENCE_SETTINGS`
+    - 値: fairchem-core 2.27.0 以降が受け付ける推論モードの名前の組（`md`、`md_high_precision`、`single_point`、`single_point_fp64`、`md_multigpu`）
+    - 目的: 推論モードの指定が正しいかを、fairchem を呼ぶ前に検査する。指定は、2.27.0 から必須になった
+    - 呼出先: なし
+    - 呼出元: `load_predictor`（定数）
+    - 関連テスト: `tests/test_uma_config.py`、`tests/test_uma_engine.py`
+
   - `describe_device(device: str) -> str`
     - 引数: デバイス名（`"cuda"` または `"cpu"`）
     - 戻り値: ログ表示用の説明文（GPU の名前、または CPU で時間がかかる旨の注意）
@@ -2843,12 +2875,12 @@ FAIR-Chem/UMA を計算エンジンとする機械学習ポテンシャル用パ
     - 呼出元: `uma_backend.uma_pipeline.run_calculation`
     - 関連テスト: `tests/test_uma_engine.py`、`tests/test_uma_pipeline.py`
 
-  - `load_predictor(model_name: str, device: str) -> object`
-    - 引数: FAIR-Chem モデル名、デバイス
-    - 戻り値: 読込み済み予測器
+  - `load_predictor(model_name: str, device: str, inference_settings: str | None = None) -> object`
+    - 引数: FAIR-Chem モデル名、デバイス、推論モード（省略すると `config/uma_defaults.yaml` の `uma.inference_settings`）
+    - 戻り値: 読込み済み予測器（モデル・デバイス・推論モードが同じなら使い回す）
     - 目的: UMA 学習済みモデルを取得・初期化する
-    - 技術選定: `fairchem.core.pretrained_mlip` の公開 API を使う。ゲート付きモデルの拒否は `uma_hf.explain_hf_error` で利用者向けの文面にし、`uma_hf.UmaSetupError` として送出する（再エクスポートはしない）
-    - 呼出先: `uma_backend.uma_hf.UmaSetupError`、`uma_backend.uma_hf.explain_hf_error`
+    - 技術選定: `fairchem.core.pretrained_mlip` の公開 API を使う。fairchem-core 2.27.0 から `inference_settings` の指定が必須になったため、必ず渡す（既定は T4 でも動く `single_point`。UMA Nitro の `md` は A100 以上の GPU だけで動く）。ゲート付きモデルの拒否は `uma_hf.explain_hf_error` で利用者向けの文面にし、`uma_hf.UmaSetupError` として送出する（再エクスポートはしない）。fairchem が送出する `ValueError`・`TypeError`（版による呼び出し方の違い、モデル名の誤り）も、入力ファイルの誤りと区別するため、モデル名・fairchem-core の版・内部エラーを添えて `UmaSetupError` にする。推論モードの名前が `INFERENCE_SETTINGS` にないときも `UmaSetupError`。それ以外の例外は包まない
+    - 呼出先: `common_backend.config_loader.load_yaml`、`INFERENCE_SETTINGS`（定数）、`uma_backend.uma_hf.UmaSetupError`、`uma_backend.uma_hf.explain_hf_error`
     - 呼出元: `uma_backend.uma_pipeline.run_calculation`
     - 関連テスト: `tests/test_uma_engine.py`、`tests/test_uma_pipeline.py`
 
@@ -3255,11 +3287,11 @@ Colab では、ファイル選択ボタンが画面に置かれていないこ�
 
 - `test_uma_config.py`
 
-	対象: `common_backend.config_loader.load_yaml` と `config/uma_defaults.yaml`, `uma_models.yaml`。UMA の GUI・タスク・最適化・振動数・検証設定、モデルキーの一意性と非推奨モデルの除外、存在しない YAML のエラーを検証する。
+	対象: `common_backend.config_loader.load_yaml` と `config/uma_defaults.yaml`, `uma_models.yaml`。UMA の GUI・タスク・最適化・振動数・検証設定、推論モード（`uma.inference_settings`）が `uma_engine.INFERENCE_SETTINGS` のどれかで、T4 でも動くモードであること、`requirements-uma.txt` の `fairchem-core` の下限がその名前を受け付ける版（2.27 以上）であること、モデルキーの一意性と非推奨モデルの除外、存在しない YAML のエラーを検証する。
 
 - `test_uma_engine.py`
 
-	対象: `uma_backend.uma_engine.describe_device`, `load_predictor`, `clear_predictor_cache`, `build_atoms`。CPU 警告、GPU の名前の表示（実物の torch の `cuda.get_device_name` だけを差し替える）、`fairchem` 未導入時の準備エラー、ゲート付きモデルの拒否が `uma_hf.UmaSetupError` になること、他の例外は包まないこと、モデル名・デバイスが fairchem に渡ること、同じモデル・デバイスは 1 回だけ読み込むことを、実物の fairchem の `pretrained_mlip.get_predict_unit`（モデルを取得する関数）だけを差し替えて検証する（Hugging Face への接続・ダウンロードはしない）。認証関連の名前が `uma_engine` に残っていない（再エクスポートされていない）こと、デバイスを選ぶ関数が `uma_engine` に残っていないことも検証する。`build_atoms` は、実物の ASE の `Atoms` と、`ase_bridge` の本物の変換で、電荷・スピン多重度が `atoms.info` に整数で入ることを検証する。ASE・torch・fairchem が入っていない環境では、それを使うテストだけをスキップする。
+	対象: `uma_backend.uma_engine.INFERENCE_SETTINGS`, `describe_device`, `load_predictor`, `clear_predictor_cache`, `build_atoms`。CPU 警告、GPU の名前の表示（実物の torch の `cuda.get_device_name` だけを差し替える）、`fairchem` 未導入時の準備エラー、ゲート付きモデルの拒否が `uma_hf.UmaSetupError` になること、他の例外は包まないこと、モデル名・デバイス・推論モード（省略時は設定ファイルの値）が fairchem に渡ること、同じモデル・デバイス・推論モードは 1 回だけ読み込むこと、`ValueError`・`TypeError` が準備の問題（`UmaSetupError`）として報告されること、未知の推論モードを fairchem を使う前に拒否することを、実物の fairchem の `pretrained_mlip.get_predict_unit`（モデルを取得する関数）だけを差し替えて検証する（Hugging Face への接続・ダウンロードはしない）。認証関連の名前が `uma_engine` に残っていない（再エクスポートされていない）こと、デバイスを選ぶ関数が `uma_engine` に残っていないことも検証する。`build_atoms` は、実物の ASE の `Atoms` と、`ase_bridge` の本物の変換で、電荷・スピン多重度が `atoms.info` に整数で入ることを検証する。ASE・torch・fairchem が入っていない環境では、それを使うテストだけをスキップする。
 
 - `test_uma_hf.py`
 

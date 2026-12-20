@@ -6,12 +6,15 @@ uma_backend.uma_engine(デバイスの説明・モデルの読み込み・Calcul
     - Atoms: 実物のASEの Atoms と、common_backend.ase_bridge の本物の変換で確認する。
     - デバイス名: 実物のtorchを使い、GPU名を返す関数だけを差し替える(GPUがない環境でも確認できる)。
     - モデルの読み込み: 実物のfairchemの pretrained_mlip を使い、モデルを取得する関数 get_predict_unit だけを差し替える
-      (Hugging Faceへの接続・モデルのダウンロードはしない)。uma_hf(認証・例外)との受け渡しを確認する。
+      (Hugging Faceへの接続・モデルのダウンロードはしない)。uma_hf(認証・例外)との受け渡しと、推論モード
+      (inference_settings。fairchem-core 2.27.0以降は指定が必須)の受け渡しを確認する。
+      差し替えるのは、実物では、Hugging Faceからの取得とGPUが必要なため。
 モデルの実際の読み込みと推論は、Colab上での実機確認が必要。
 ASE・torch・fairchemが入っていない環境では、それを使うテストだけをスキップする。
 """
 
 import os
+import re
 import sys
 import unittest
 from unittest import mock
@@ -88,6 +91,18 @@ class TestLoadPredictorWithoutFairchem(unittest.TestCase):
         uma_engine.clear_predictor_cache()
         self.addCleanup(uma_engine.clear_predictor_cache)
 
+    def test_an_unknown_inference_setting_is_rejected_before_fairchem_is_used(self):
+        with mock.patch.dict(sys.modules, {"fairchem": None, "fairchem.core": None}):
+            with self.assertRaises(uma_hf.UmaSetupError) as ctx:
+                uma_engine.load_predictor("uma-s-1p2p1", "cpu", inference_settings="default")
+        self.assertIn("inference_settings", str(ctx.exception))
+        self.assertIn("single_point", str(ctx.exception))
+
+    def test_the_inference_setting_names_are_the_ones_fairchem_accepts(self):
+        self.assertEqual(
+            set(uma_engine.INFERENCE_SETTINGS),
+            {"md", "md_high_precision", "single_point", "single_point_fp64", "md_multigpu"})
+
     def test_missing_fairchem_is_reported_as_a_setup_error(self):
         with mock.patch.dict(sys.modules, {"fairchem": None, "fairchem.core": None}):
             with self.assertRaises(uma_hf.UmaSetupError) as ctx:
@@ -120,21 +135,42 @@ class TestLoadPredictor(unittest.TestCase):
                 uma_engine.load_predictor("uma-s-1p2p1", "cpu")
         self.assertNotIsInstance(ctx.exception, uma_hf.UmaSetupError)
 
-    def test_the_model_name_and_device_are_passed_to_fairchem(self):
+    def test_the_model_name_device_and_the_default_inference_setting_are_passed_to_fairchem(self):
         predictor = object()
         with self._patched_get_predict_unit(return_value=predictor) as get_predict_unit:
             self.assertIs(uma_engine.load_predictor("uma-s-1p2p1", "cuda"), predictor)
-        get_predict_unit.assert_called_once_with("uma-s-1p2p1", device="cuda")
+        # 既定の推論モードは、config/uma_defaults.yaml の値(fairchem-core 2.27.0以降は、指定が必須)
+        get_predict_unit.assert_called_once_with("uma-s-1p2p1", device="cuda", inference_settings="single_point")
 
-    def test_the_same_model_and_device_are_loaded_only_once(self):
-        with self._patched_get_predict_unit(side_effect=lambda name, device: object()) as get_predict_unit:
+    def test_a_given_inference_setting_is_passed_to_fairchem(self):
+        with self._patched_get_predict_unit(return_value=object()) as get_predict_unit:
+            uma_engine.load_predictor("uma-s-1p2p1", "cuda", inference_settings="single_point_fp64")
+        get_predict_unit.assert_called_once_with(
+            "uma-s-1p2p1", device="cuda", inference_settings="single_point_fp64")
+
+    def test_the_same_model_device_and_setting_are_loaded_only_once(self):
+        with self._patched_get_predict_unit(side_effect=lambda name, **kwargs: object()) as get_predict_unit:
             first = uma_engine.load_predictor("uma-s-1p2p1", "cpu")
             second = uma_engine.load_predictor("uma-s-1p2p1", "cpu")
+            other_setting = uma_engine.load_predictor("uma-s-1p2p1", "cpu", inference_settings="single_point_fp64")
             uma_engine.clear_predictor_cache()
             third = uma_engine.load_predictor("uma-s-1p2p1", "cpu")
         self.assertIs(first, second)
+        self.assertIsNot(first, other_setting)
         self.assertIsNot(first, third)
-        self.assertEqual(get_predict_unit.call_count, 2)
+        self.assertEqual(get_predict_unit.call_count, 3)
+
+    def test_value_and_type_errors_from_fairchem_are_reported_as_a_setup_problem(self):
+        # fairchem-coreの版による呼び出し方の違いが、「入力内容のエラー」と表示されないようにする
+        for error in (ValueError("inference_settings is required"), TypeError("unexpected keyword")):
+            with self._patched_get_predict_unit(side_effect=error):
+                with self.assertRaises(uma_hf.UmaSetupError) as ctx:
+                    uma_engine.load_predictor("uma-s-1p2p1", "cpu")
+            message = str(ctx.exception)
+            self.assertIn("uma-s-1p2p1", message)
+            self.assertIn("fairchem-core", message)
+            self.assertIn(type(error).__name__, message)
+            self.assertRegex(message, r"版\(\S+\)")
 
 
 class TestModuleSplit(unittest.TestCase):
