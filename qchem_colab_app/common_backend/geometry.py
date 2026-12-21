@@ -4,7 +4,7 @@ qchem_colab_app.common_backend.geometry
 座標から、結合距離・結合角・二面角を求める関数群。純粋なnumpyの計算で、画面にも計算エンジンにも依存しない。
 
 引数の座標は、Å単位の(x, y, z)。戻り値の距離はÅ、角度は度(°)である。
-画面(gui/parts.py のEnergyStructureViewer)が、選択された原子の並びから数値を求めるために使う。
+画面(gui/builder_view.py の measure_selection_response)が、構造表示で選択された原子の並びから数値を求めるために使う。
 
 選択した原子の並びと、求める量の対応(measure_selection):
     2原子 → 結合距離

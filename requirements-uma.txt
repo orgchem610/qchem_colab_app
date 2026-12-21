@@ -30,9 +30,11 @@
 # =============================================================================
 
 # --- 計算エンジン本体(UMAの推論) ----------------------------------------------
-# UMA 1.2(uma-s-1p2p1)に対応した版以降。APIの形(pretrained_mlip.get_predict_unit,
-# FAIRChemCalculator)を使っているため、次のメジャーバージョンは自動では取り込まない。
-fairchem-core>=2.22,<3
+# 推論モード(inference_settings)の指定が必須で、"single_point" 等の名前を受け付ける版(2.27.0)以降。
+# APIの形(pretrained_mlip.get_predict_unit, FAIRChemCalculator)を使っているため、
+# 次のメジャーバージョンは自動では取り込まない。uma_backend.uma_engine.load_predictor が、
+# config/uma_defaults.yaml の uma.inference_settings を渡す。
+fairchem-core>=2.27,<3
 
 # --- 構造の扱い・最適化アルゴリズム(LBFGS等)・構造ファイル(.com/.gjf/.pdb)の読み込み ----
 ase>=3.22

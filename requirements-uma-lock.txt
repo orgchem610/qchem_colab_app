@@ -1,5 +1,5 @@
-PyYAML==6.0.3
+PyYAML==6.0.5
 ase==3.30.0
 fairchem-core==2.27.0
-huggingface_hub==1.23.0
+huggingface_hub==1.33.0
 py3Dmol==3.0.0

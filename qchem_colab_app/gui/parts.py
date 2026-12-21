@@ -7,7 +7,7 @@ gui/pyscf_screen.py(PySCF版)と gui/uma_screen.py(UMA版)で共通の、画面�
     StructureFileInput    構造ファイルの入力。Colabでは、ドラッグ&ドロップ領域(枠をクリックしても選べる)。
                           Colab以外では、ファイル選択ボタン。受け取ったファイルの構造は、その場で自動的に表示する
     EnergyStructureViewer エネルギー収束グラフ(点をクリック)+ スライダー + 構造表示
-                          (構造の原子をクリックで選択すると、結合距離・結合角・二面角を、構造表示の直下に表示する)
+                          (構造表示は、呼び出し側が渡す関数で作る。原子の選択と、結合長・結合角・二面角の表示も、その表示が行う)
                           渡す結果: common_backend.optimization.OptimizationResult(または、その子クラス)。
                           使う項目は .energies[Hartree] / .coords_history[Å] / .symbols
     VibrationViewer       振動モードの選択とアニメーション表示
@@ -36,7 +36,7 @@ import tempfile
 import ipywidgets as widgets
 from IPython.display import display, clear_output, HTML, JSON
 
-from qchem_colab_app.common_backend import energy, geometry, io_reader
+from qchem_colab_app.common_backend import energy, io_reader
 from qchem_colab_app.gui import colab_widgets, energy_plot, inputs, outputs, plot_common
 
 
@@ -295,19 +295,19 @@ class EnergyStructureViewer:
     グラフの点をクリックするとその点の構造が下に表示される(Colab以外ではクリックは効かず、
     スライダーで切り替える)。選択中の点は赤い菱形で強調される。
 
-    構造表示の原子は、クリックで選択できる(Colabのみ)。選択した原子の数によって、直下に次の数値を、
-    選んだ順の元素記号を添えて(例: H-S-H: 結合角 92.31°)表示する:
-        2原子: 結合距離(Å)、3原子: 結合角(°。2番目に選んだ原子が頂点)、4原子: 二面角(°。選んだ順に1-2-3-4)。
-    選択済みの原子の再クリックで、その原子の選択を解除する。原子のない場所のクリックで、選択を全て解除する。
-    表示する構造を切り替えたときも、選択は解除される。
+    構造表示は、structure_renderer(元素記号のリスト, 座標[Å]のリスト) -> view で作る。画面(pyscf_screen・uma_screen)が、
+    原子を選択でき、結合長・結合角・二面角を表示する builder_screen.StructurePreview().render を渡す。
+    省略すると、原子を選択できない簡易な表示(plot_common.render_single_structure)になる。
+    表示する構造を切り替えると、選択は解除される(表示が作り直されるため)。
 
     step_label : 構造表示の見出しを作る関数 f(ステップ番号, 相対エネルギー[kcal/mol], 結果) -> 文字列。
                  計算エンジンごとに見出しに足したい情報(力の最大値など)があるときに差し替える。
     show(result) : 結果を受け取って、グラフと構造を表示する。
     """
 
-    def __init__(self, callback_prefix="qchem_plot", step_label=None):
+    def __init__(self, callback_prefix="qchem_plot", step_label=None, structure_renderer=None):
         self._step_label = step_label or default_step_label
+        self._structure_renderer = structure_renderer
         self._result = None
         self._n_steps = 0
         self._suppress_plot_redraw = False
@@ -322,12 +322,6 @@ class EnergyStructureViewer:
         self.slider.observe(self._on_slider_changed, names="value")
         self._plot_callback = colab_widgets.register_callback(
             self._on_plot_clicked, prefix=callback_prefix)
-        # 構造表示の原子の選択(JavaScript → Python)。Colab以外では None で、原子は選択できない
-        self._atom_callback = colab_widgets.register_callback(
-            self._on_atoms_selected, prefix=f"{callback_prefix}_atoms")
-        self._shown_coords = None            # 構造表示に出している座標(選択された原子の数値の計算に使う)
-        self._shown_symbols = None           # 構造表示に出している原子の元素記号(数値の前に、選んだ順に並べて表示する)
-        self.measurement_output = widgets.HTML()   # 構造表示の直下に出す、結合距離・結合角・二面角
 
         self.widget = widgets.VBox([
             widgets.HTML(
@@ -337,7 +331,6 @@ class EnergyStructureViewer:
                 "代わりにスライダーで同じことができます)。</p>"
             ),
             self.energy_output, self.plot_status, self.slider, self.step_view_output,
-            self.measurement_output,
         ])
 
     def show(self, result):
@@ -348,7 +341,6 @@ class EnergyStructureViewer:
         self._n_steps = n_steps
         self.plot_status.value = ""
 
-        self._clear_measurement()
         if n_steps == 0:
             with self.energy_output:
                 clear_output(wait=True)
@@ -384,7 +376,6 @@ class EnergyStructureViewer:
             self._suppress_plot_redraw = False
         self.slider.disabled = True
         self.plot_status.value = ""
-        self._clear_measurement()
         with self.energy_output:
             clear_output()
         with self.step_view_output:
@@ -395,61 +386,14 @@ class EnergyStructureViewer:
         # グラフに載せているのは「エネルギーと座標が対になっている点」だけ(n_steps個)。
         n_steps = self._n_steps or len(result.coords_history)
         step_index = max(0, min(int(step_index), n_steps - 1))
-        self._clear_measurement()
-        self._shown_coords = result.coords_history[step_index]
-        self._shown_symbols = list(result.symbols)
-        render_options = {}
-        if self._atom_callback is not None:
-            render_options["atom_callback_name"] = self._atom_callback
+        render = self._structure_renderer or plot_common.render_single_structure
         with self.step_view_output:
             clear_output(wait=True)
             e_rel_kcal = ((result.energies[step_index] - result.energies[n_steps - 1])
                           * energy.HARTREE_TO_KCAL_MOL)
             print(self._step_label(step_index, e_rel_kcal, result))
-            view = plot_common.render_single_structure(
-                result.symbols, result.coords_history[step_index], **render_options)
+            view = render(result.symbols, result.coords_history[step_index])
             view.show()
-
-    def _clear_measurement(self):
-        """構造表示の直下の数値を消し、表示中の座標と元素記号を忘れる。"""
-        self._shown_coords = None
-        self._shown_symbols = None
-        self.measurement_output.value = ""
-
-    def _on_atoms_selected(self, indices):
-        """JavaScript(構造表示の原子のクリック)から呼ばれる。選択された原子の番号(選択した順。0始まり)から、
-        結合距離(2原子)・結合角(3原子)・二面角(4原子)を求めて、構造表示の直下に出す。
-        数値の前に、選んだ順の元素記号を添える(例: H-S-H: 結合角 92.31°)。
-        それ以外の個数(0・1・5以上)のときは、何も表示しない。"""
-        try:
-            if (self._shown_coords is None or self._shown_symbols is None
-                    or not isinstance(indices, (list, tuple))):
-                return JSON({"ok": False})
-            measured = geometry.measure_selection(self._shown_coords, indices)
-            labels = [self._shown_symbols[int(i)] for i in indices] if measured is not None else []
-            self.measurement_output.value = self._measurement_html(measured, labels)
-        except ValueError as e:
-            self.measurement_output.value = (
-                f"<span style='color:#b42318'>{html.escape(str(e))}</span>")
-        return JSON({"ok": True})
-
-    @staticmethod
-    def _measurement_html(measured, labels):
-        """geometry.measure_selection の結果を、表示する文字列(HTML)にする。None のときは空の文字列。
-
-        labels は、選んだ順の元素記号。「H-S-H: 結合角 92.31°」のように、元素記号をハイフンでつないで、先頭に付ける。
-        """
-        if measured is None:
-            return ""
-        kind, value = measured
-        if kind == geometry.DISTANCE:
-            text = f"結合距離 {value:.3f} Å"
-        elif kind == geometry.ANGLE:
-            text = f"結合角 {value:.2f}°"
-        else:
-            text = f"二面角 {value:+.2f}°"
-        text = f"{html.escape('-'.join(str(sym) for sym in labels))}: {text}"
-        return f"<div style='font-size:14px;margin:4px 0'>{text}</div>"
 
     def _draw_energy_plot(self, selected_index):
         """グラフを描き直す。selected_index の点が赤い菱形で強調される。"""

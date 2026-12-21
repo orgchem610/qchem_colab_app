@@ -78,8 +78,9 @@ def build_app():
     # .inpと構造ビルダーが指定した電荷・スピン多重度は、入力欄に反映する。
     sync = builder_screen.ConditionSync(charge_input, mult_input, gui_defaults["charge"],
                                         gui_defaults["multiplicity"])
+    file_preview = builder_screen.StructurePreview(callback_prefix="qchem_uma_preview")
     file_input = parts.StructureFileInput(callback_prefix="qchem_uma_drop", on_received=sync.on_input_file,
-                                          structure_renderer=builder_screen.render_structure_preview)
+                                          structure_renderer=file_preview.render_structure)
 
     def _apply_built_structure(content, filename, charge, multiplicity):
         file_input.set_file(content, filename)
@@ -120,8 +121,10 @@ def build_app():
         return (f"ステップ {step_index}: 相対エネルギー {relative_energy_kcal:+.2f} kcal/mol"
                 f"  (力の最大値 fmax = {result.fmax_history[step_index]:.4f} eV/Å)")
 
+    result_preview = builder_screen.StructurePreview(callback_prefix="qchem_uma_result_preview")
     energy_viewer = parts.EnergyStructureViewer(
-        callback_prefix="qchem_uma_plot", step_label=_step_label)
+        callback_prefix="qchem_uma_plot", step_label=_step_label,
+        structure_renderer=result_preview.render)
     vib_viewer = parts.VibrationViewer()
 
     viz_box = widgets.VBox([viz_header, energy_viewer.widget, vib_viewer.widget])

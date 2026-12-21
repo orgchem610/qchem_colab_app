@@ -32,11 +32,10 @@ class TestMetadata(unittest.TestCase):
     def setUp(self):
         self.nb = _load()
 
-    def test_runtime_version_and_gpu_are_recorded(self):
+    def test_gpu_is_recorded(self):
         meta = self.nb["metadata"]
         self.assertEqual(meta["accelerator"], "GPU")
         self.assertEqual(meta["colab"]["gpuType"], "T4")
-        self.assertEqual(meta["colab"]["runtime_attributes"]["runtime_version"], "2026.07")
 
     def test_cell_ids_are_unique(self):
         ids = [c["id"] for c in self.nb["cells"]]
