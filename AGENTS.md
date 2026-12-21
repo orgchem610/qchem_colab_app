@@ -120,9 +120,9 @@ Claudeが、コミット・pushのコマンドを案内するのは、単体テ�
   - `pyscf`はビルド済みパッケージだけを使う(ソースビルドに失敗するため)。そのため、Colabより古い版が入ることがある
   - `ipython`・`ipywidgets`は版を指定せずに入れる。Macは8.x系、Colabは7.7.1のため、7.x系の動作はColab実機で確認する
   - lockにも`requirements*.txt`にもないパッケージ(`torch`・`numpy`・`scipy`など)は、依存関係から決まる
-- 主なライブラリの版(2026-12-21に確認): ase 3.30.0、fairchem-core 2.27.0、geometric 1.1.1、huggingface_hub 2.8.0、ipython 9.19.1、ipywidgets 8.1.9、
-  numpy 2.4.6、py3Dmol 3.0.0、pyscf 2.15.0、PyYAML 6.0.5、scipy 1.18.1、torch 2.13.0。版が変わったら、ここを更新する
-  (確認のコマンド: `python -m pip list`)
+- 主なライブラリの版(2026-12-21に`setup_dev_env.sh`で作った`.venv`で確認): ase 3.30.0、fairchem-core 2.27.0、geometric 1.1.1、
+  huggingface_hub 1.23.0、ipython 9.19.1、ipywidgets 8.1.9、networkx 3.6.1、numpy 2.4.6、py3Dmol 3.0.0、pyscf 2.15.0、PyYAML 6.0.3、
+  scipy 1.18.1、torch 2.13.0。版が変わったら、ここを更新する(確認のコマンド: `python -m pip list`)
 - 単体テストの実行: `python -m unittest discover -s tests -p "test_*.py"`(1分以内)。仕様書の更新: `python tests/spec_analysis.py --fix`
 - このファイルは、GitHubにも送られるため、ユーザー名を含むフォルダの絶対パス・トークン等は書かない
 
@@ -495,7 +495,7 @@ GPU割り当てを消費しないよう、「ハードウェアアクセラレ�
 1. `feature/名前`のブランチを`BRANCH`に指定し、PySCF版・UMA版を最新のランタイムで最後まで実行して、動作を確認する。環境の表示は、依存ライブラリのインストール前に確認する(実行し直すときは「ランタイムを接続解除して削除」を選ぶ。セッションの再起動では、インストール済みの版が残る)。失敗する場合は、コードや`requirements*.txt`を直す。
 2. `config/colab_runtime.yaml`の`runtime`(`label`・`verified_on`・`python`)と`expected_environment`を、確認した値に更新する。
 3. Pythonの版が変わった場合は、`bash scripts/setup_dev_env.sh --recreate`で、Macの仮想環境を作り直す(`tests/test_colab_runtime.py`が版の違いを検出する)。「ローカルの開発環境」のライブラリの版の記載も更新する。
-4. 単体テストを通し、リリースのときに、最新のランタイムで生成したlockファイルを`main`に反映する。
+4. 単体テストを通し、リリースのときに、最新のランタイムで生成したlockファイルを`main`に反映する(記録を更新するまで、`main`はlockファイルを使わない)。
 
 ## 今後の予定・検討中の事項
 
@@ -578,7 +578,8 @@ GPU割り当てを消費しないよう、「ハードウェアアクセラレ�
   (`AGENTS.md`は、lockファイルと逆に、`main`以外で追跡する。次の節を参照)。`.gitignore`が効くのは、まだ追跡していないファイルだけである。
   `main`でlockファイルを`git add -f`(強制追加)して一度コミットすれば、以後は追跡されるため、変更は普通の`git add -A`で記録される。
   `develop`・`feature/*`には、lockファイルが存在しないため、追跡されず、`.gitignore`のとおり無視される。
-- **Colab上の挙動**: ノートブックのインストールのセルは、lockファイルがあればそれを、なければ`requirements*.txt`を使う。そのため、
+- **Colab上の挙動**: ノートブックのインストールのセルは、lockファイルがあり、インストール前の版が`config/colab_runtime.yaml`の`expected_environment`と
+  すべて一致する場合だけlockファイルを使い、それ以外は`requirements*.txt`を使う(`common_backend.runtime.choose_requirements_file`)。そのため、
   `main`で実行すると、常に動作確認済みの同じ組み合わせになり、開発中のブランチでは、`requirements*.txt`の指定どおりにインストールされる。
 - **lockファイルを作る場所**: Colab上で、ノートブックが自動生成する(PySCF版は「2-c」、UMA版は「3-b」のセル)。生成先はColabの
   `/content/qchem_colab_app/`なので、リリースのときに、ダウンロードして、手元の`main`に置く。
@@ -593,7 +594,7 @@ GPU割り当てを消費しないよう、「ハードウェアアクセラレ�
   - `main`を`develop`にマージしない(lockファイルが`develop`に入ってしまう)。マージは、常に`develop`→`main`の向き。
   - `develop`・`feature/*`では、lockファイルを`git add -f`しない。
   - `main`から`develop`へ切り替えると、lockファイルが作業フォルダから消える。`main`にだけ存在するためで、正常。
-  - Colabのランタイムが更新された場合は、lockの内容が合わなくなることがある。そのときは、lockを削除して、Colabで再生成する。
+  - `main`のlockファイルと`expected_environment`は、同じ環境のものにする(リリースのときに、両方を最新のColab確認の内容にする)。
 
 ### `AGENTS.md`のGit管理(`main`では追跡しない、`develop`・`feature/*`では追跡する)
 
@@ -660,6 +661,7 @@ GPU割り当てを消費しないよう、「ハードウェアアクセラレ�
    `git commit -m "古いlockファイルを削除(依存パッケージの変更のため)"` → `git push origin main`(`main`にlockファイルが、まだ無い場合は不要)。
 6. **`main`でのColab確認**: 両ノートブックを、「1-b」セルの`BRANCH`を`main`にして、上から実行する。「インストールに使用するファイル」が
    `requirements-lock.txt`(UMA版は`requirements-uma-lock.txt`)になっていることと、動作に問題がないことを確認する。
+   lockファイルが使われない場合は、`config/colab_runtime.yaml`の記録と現在の環境を確認する。
    このとき、「2-c」「3-b」のセルが、lockファイルを書き出し直す(上の4の6で反映した内容と同じになるのが、通常)。
 7. **lockファイルの記録し直し**(書き出し直した内容が、反映済みの内容と違うときだけ): Colab左のファイルパネルで、両ファイルを
    ダウンロードして、手元のリポジトリ直下(`main`が選ばれている状態)に置く → `git add -f requirements-lock.txt requirements-uma-lock.txt` →
@@ -729,12 +731,12 @@ GPU割り当てを消費しないよう、「ハードウェアアクセラレ�
 
 - `ColabApp.ipynb`
   - 目的: PySCF 版の Colab 実行入口。GitHub からのブランチ／タグ選択取得、実行環境の版の確認、依存関係と任意 GPU4PySCF の導入、lock ファイルの生成、サンプル構造の作成、`gui.pyscf_screen.build_app()` の表示を順に行う。目的はブラウザだけで PySCF 計算を実行可能にすること。すべてのコードセルは、メタデータ `cellView: form` と先頭行の `#@title 題名` により、既定でコードを折りたたんで題名だけを表示する（ColabReaction と同じ方式。クリックすればコードを開ける）
-  - 呼出先: `common_backend.runtime.environment_report`、`gui.pyscf_screen.build_app`
+  - 呼出先: `common_backend.runtime.environment_report`、`common_backend.runtime.current_environment`、`common_backend.runtime.choose_requirements_file`、`gui.pyscf_screen.build_app`
   - 呼出元: なし（利用者が Colab で開いて実行する入口）
 
 - `ColabApp_UMA.ipynb`
   - 目的: UMA 版の Colab 実行入口。実行環境の版の確認、Hugging Face の利用案内とトークンの環境変数への設定、UMA 用依存関係の導入、GPU 確認、ウィジェット表示の準備、`gui.uma_screen.build_app()` の表示を行う。トークンをノートブックの保存状態や GUI 状態へ残さない設計を採る。すべてのコードセルは、メタデータ `cellView: form` と先頭行の `#@title 題名` により、既定でコードを折りたたんで題名だけを表示する（ColabReaction と同じ方式。クリックすればコードを開ける）
-  - 呼出先: `common_backend.runtime.environment_report`、`uma_backend.uma_hf.login_from_environment`、`uma_backend.uma_hf.check_model_access`、`uma_backend.uma_hf.UmaSetupError`（例外の捕捉）、`gui.uma_screen.build_app`
+  - 呼出先: `common_backend.runtime.environment_report`、`common_backend.runtime.current_environment`、`uma_backend.uma_hf.login_from_environment`、`uma_backend.uma_hf.check_model_access`、`uma_backend.uma_hf.UmaSetupError`（例外の捕捉）、`common_backend.runtime.choose_requirements_file`、`gui.uma_screen.build_app`
   - 呼出元: なし（利用者が Colab で開いて実行する入口）
 
 - `README.md`
@@ -800,7 +802,7 @@ GPU割り当てを消費しないよう、「ハードウェアアクセラレ�
     - 戻り値: パース結果
     - 目的: 設定読込みを一元化し、ファイルが無いときは配置を確認する日本語メッセージの `FileNotFoundError` にする
     - 呼出先: `CONFIG_DIR`（定数）
-    - 呼出元: `common_backend.runtime.environment_report`、`gui.builder_screen.BuilderPanel.__init__`、`gui.builder_screen.StructurePreview.render`、`gui.pyscf_screen.build_app`、`gui.uma_screen.build_app`、`pyscf_backend.engine._load_basis`、`pyscf_backend.engine._load_functional`、`uma_backend.uma_engine.load_predictor`
+    - 呼出元: `common_backend.runtime.choose_requirements_file`、`common_backend.runtime.environment_report`、`gui.builder_screen.BuilderPanel.__init__`、`gui.builder_screen.StructurePreview.render`、`gui.pyscf_screen.build_app`、`gui.uma_screen.build_app`、`pyscf_backend.engine._load_basis`、`pyscf_backend.engine._load_functional`、`uma_backend.uma_engine.load_predictor`
     - 関連テスト: `tests/test_builder_geometry.py`、`tests/test_colab_runtime.py`、`tests/test_config.py`、`tests/test_config_loader.py`、`tests/test_gamess_input.py`、`tests/test_pipeline.py`、`tests/test_runtime.py`、`tests/test_uma_config.py`
 
 - `cube.py`
@@ -1100,14 +1102,30 @@ GPU割り当てを消費しないよう、「ハードウェアアクセラレ�
     - 戻り値: `ubuntu`・`python`・`numpy`・`torch` の版。分からないものは `None`
     - 目的: 現在の実行環境の版を調べる。`+cu128` などは除き、torch は import しない
     - 呼出先: `_ubuntu_version`、`_package_version`
-    - 呼出元: `environment_report`
+    - 呼出元: `ColabApp.ipynb`、`ColabApp_UMA.ipynb`、`choose_requirements_file`、`environment_report`
+    - 関連テスト: `tests/test_runtime.py`
+
+  - `_environment_differences(expected, current) -> list`
+    - 引数: 確認済みの版の辞書、現在の版の辞書
+    - 戻り値: 版が違う項目の (キー, 表示名) の一覧
+    - 目的: 表示とlockファイルの選択で、同じ判定を使う
+    - 呼出先: なし
+    - 呼出元: `choose_requirements_file`、`environment_report`
+    - 関連テスト: なし
+
+  - `choose_requirements_file(lock_path, plain_path, current=None) -> tuple`
+    - 引数: lockファイルのパス、`requirements*.txt`のパス、インストール前の版の辞書(省略時は現在の環境)
+    - 戻り値: (インストールに使うファイルのパス, 選んだ理由の文章)
+    - 目的: 現在の環境が記録と一致する場合だけlockファイルを選び、更新後のランタイムで古い版の指定が原因の失敗を防ぐ
+    - 呼出先: `current_environment`、`_environment_differences`、`common_backend.config_loader.load_yaml`
+    - 呼出元: `ColabApp.ipynb`、`ColabApp_UMA.ipynb`
     - 関連テスト: `tests/test_runtime.py`
 
   - `environment_report(current=None) -> str`
     - 引数: 版の辞書（省略時は現在の環境）
     - 戻り値: 画面表示用の文章
     - 目的: `config/colab_runtime.yaml` の記録と完全一致で比べ、違いを警告する
-    - 呼出先: `common_backend.config_loader.load_yaml`、`current_environment`
+    - 呼出先: `common_backend.config_loader.load_yaml`、`current_environment`、`_environment_differences`
     - 呼出元: `ColabApp.ipynb`、`ColabApp_UMA.ipynb`
     - 関連テスト: `tests/test_runtime.py`
 
@@ -3364,7 +3382,7 @@ Colab では、ファイル選択ボタンが画面に置かれていないこ�
 
 - `test_runtime.py`
 
-	対象: `common_backend.runtime.nvidia_gpu_detected`, `torch_cuda_available`, `current_environment`, `environment_report`。版の取得(Ubuntu・ローカルバージョンの除去・未導入)と、記録と同じ・違う場合の表示も検証する。`subprocess.run` を差し替え（戻り値は実物の `subprocess.CompletedProcess`）、`nvidia-smi` の成功・失敗・コマンド不在・タイムアウトで GPU 有無を正しく判定すること、実物の torch の `cuda.is_available` だけを差し替えて、CUDA の可否と、torch 未導入時の `False`、2 つの判定が独立であること(GPU ランタイムでも CPU 版の torch なら、前者だけが `True`)を検証する。torch が入っていない環境では、torch を使うテストだけをスキップする。
+	対象: `common_backend.runtime.nvidia_gpu_detected`, `torch_cuda_available`, `current_environment`, `environment_report`, `choose_requirements_file`。記録との一致・不一致とlockファイルの有無によるファイルの選択、版の取得(Ubuntu・ローカルバージョンの除去・未導入)と、記録と同じ・違う場合の表示も検証する。`subprocess.run` を差し替え（戻り値は実物の `subprocess.CompletedProcess`）、`nvidia-smi` の成功・失敗・コマンド不在・タイムアウトで GPU 有無を正しく判定すること、実物の torch の `cuda.is_available` だけを差し替えて、CUDA の可否と、torch 未導入時の `False`、2 つの判定が独立であること(GPU ランタイムでも CPU 版の torch なら、前者だけが `True`)を検証する。torch が入っていない環境では、torch を使うテストだけをスキップする。
 
 - `test_uma_config.py`
 
