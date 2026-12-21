@@ -12,6 +12,7 @@ requirements-lock.txt
 requirements-uma-lock.txt
 
 .venv/
+.venv.bak/
 .pytest_cache/
 references/
 AGENTS.md

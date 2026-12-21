@@ -1,0 +1,11 @@
+# 動作を確認したColabのランタイムの記録。Colab実機で動作を確認してから更新する(手順はAGENTS.md)。
+# ノートブックの「現在の実行環境を確認する」セルが、現在の環境を expected_environment と比べる。
+runtime:
+  label: "2026.07"              # Colabの「ランタイムのバージョン」の表記
+  verified_on: "2026-12-20"     # Colab実機で動作を確認した日
+  python: "3.12"                # Macの単体テスト環境で使うPythonの版(メジャー.マイナー)
+expected_environment:           # 依存ライブラリをインストールする前の版
+  ubuntu: "22.04"
+  python: "3.12.13"
+  numpy: "2.0.2"
+  torch: "2.11.0"
