@@ -31,7 +31,7 @@
      `requirements*.txt`と、`tests/test_requirements.py`。ノートブックは、「呼出元」に`ColabApp*.ipynb`が出る項目と、`tests/test_*notebook*.py`。
   4. 画面の変更は、`gui/parts.py`・`gui/*_screen.py`の両方と、`tests/test_gui_parts.py`・`tests/fake_gui_env.py`を確認する。
   5. 洗い出した一覧に、判断の根拠(どの項目の関連テストか)を添えて、利用者に伝える。
-- **修正が必要なテストを探すときは、変更した項目の「関連テスト」を見る**(`python3.12 tests/spec_analysis.py --fix`で、最新にしてから)。
+- **修正が必要なテストを探すときは、変更した項目の「関連テスト」を見る**(`python tests/spec_analysis.py --fix`で、最新にしてから)。
   このリポジトリで定義しているクラス(`Structure`・`FrequencyResult`・`OptimizationResult`など)の代用品には、`SimpleNamespace`ではなく、
   実物のクラスを使う(属性だけを真似る代用品は、属性名の変更や削除が、関連テストから見つからず、テストが古いまま残るため)。
   `gui`・`common_backend`のテストでは、エンジンのパッケージをimportしないため、共通の親クラス(`common_backend.optimization.OptimizationResult`等)を使う。
@@ -86,8 +86,8 @@
 利用者は、Colab実機での動作確認を、GitHubにコミットしたあと、GitHub上のノートブックへのリンクから開いて行う
 (「1-b」セルの`BRANCH`に、確認するブランチ名を指定する)。そのため、Claudeは、手順を案内するとき、次の順序を守る。
 
-1. **単体テスト**: 変更を反映したあと、`python3.12 -m unittest discover -s tests -p "test_*.py"`(と、仕様書を変更したときは
-   `python3.12 tests/spec_analysis.py --fix`)を実行して、通ることを確認する。通らなければ、GitHubに反映しない。
+1. **単体テスト**: 変更を反映したあと、`python -m unittest discover -s tests -p "test_*.py"`(と、仕様書を変更したときは
+   `python tests/spec_analysis.py --fix`)を実行して、通ることを確認する。通らなければ、GitHubに反映しない。
 2. **GitHubへの反映**: `feature/名前`にコミットして、`git push origin feature/名前`する。Colabは、GitHubにあるファイルを使うため、
    pushしないと、Colab実機に変更が届かない。
 3. **Colab実機での動作確認**: GitHub上の`feature/名前`のノートブックへのリンクを開き、「1-b」セルの`BRANCH`を`feature/名前`にして、
@@ -100,13 +100,13 @@ Claudeが、コミット・pushのコマンドを案内するのは、単体テ�
 ### ローカルの開発環境(利用者のMac)
 
 - OS・CPU: macOS(Darwin)、Apple silicon(arm64)。NVIDIAのGPUはないため、GPU4PySCFは入れていない
-- Python: 3.12.15。実行コマンドは`python3.12`(`python3`ではない)
+- Python: `config/colab_runtime.yaml`の`runtime.python`と同じ版。仮想環境を有効にして、コマンドは版を付けず`python`と書く
 - 仮想環境: プロジェクトルート直下の`.venv/`(Gitの管理外)。有効にするコマンドは`source .venv/bin/activate`
   (有効にすると、プロンプトの先頭に`(.venv)`が付く)
-- 主なライブラリの版(2026-10-22に確認。fairchem-coreは、`requirements-uma.txt`の下限が2.27になったため、環境を作り直したときに更新される): ase 3.29.0、fairchem-core 2.23.0、geometric 1.1.1、ipython 9.17.1、ipywidgets 8.1.9、
-  numpy 2.4.6、py3Dmol 2.5.5、pyscf 2.14.0、PyYAML 6.0.3、scipy 1.18.1、torch 2.13.0。版が変わったら、ここを更新する
-  (確認のコマンド: `python3.12 -m pip list`)
-- 単体テストの実行: `python3.12 -m unittest discover -s tests -p "test_*.py"`(1分以内)。仕様書の更新: `python3.12 tests/spec_analysis.py --fix`
+- 主なライブラリの版(2026-12-21に確認): ase 3.30.0、fairchem-core 2.27.0、geometric 1.1.1、huggingface_hub 2.8.0、ipython 9.19.1、ipywidgets 8.1.9、
+  numpy 2.4.6、py3Dmol 3.0.0、pyscf 2.15.0、PyYAML 6.0.5、scipy 1.18.1、torch 2.13.0。版が変わったら、ここを更新する
+  (確認のコマンド: `python -m pip list`)
+- 単体テストの実行: `python -m unittest discover -s tests -p "test_*.py"`(1分以内)。仕様書の更新: `python tests/spec_analysis.py --fix`
 - このファイルは、GitHubにも送られるため、ユーザー名を含むフォルダの絶対パス・トークン等は書かない
 
 ## ディレクトリ構成(各ファイルの役割)
@@ -114,7 +114,7 @@ Claudeが、コミット・pushのコマンドを案内するのは、単体テ�
 ```
 qchem_colab_app/
 ├── ColabApp.ipynb              # PySCF版ノートブック(Setup Section / Execution Section)
-├── ColabApp_UMA.ipynb           # UMA版ノートブック(ランタイム 2026.07・T4 GPUが記録済み)
+├── ColabApp_UMA.ipynb           # UMA版ノートブック(T4 GPUが記録済み。ランタイムの版は固定しない)
 ├── README.md                     # 利用者向けの説明
 ├── AGENTS.md                       # 開発・保守の管理文書(作業のルール・設計の方針・仕様書)。develop・feature/*だけで追跡し、mainでは追跡しない
 ├── THIRD_PARTY_NOTICES.md         # UMA版が利用する外部ソフトウェア・データのライセンスへのリンク
@@ -129,6 +129,7 @@ qchem_colab_app/
 │   ├── pre-merge-commit          # マージのコミット前に、check-agents.shを呼ぶ
 │   └── pre-push                  # main・タグへのpushにAGENTS.mdが含まれていれば、pushを中止する
 ├── config/
+│   ├── colab_runtime.yaml    # 動作を確認したColabのランタイムの記録
 │   ├── builder.yaml          # 構造ビルダーの既定値(元素・結合の判定・ファイル名・.inpの出力内容)
 │   ├── purposes.yaml         # 計算目的の選択肢(現在: 構造最適化のみ)
 │   ├── functionals.yaml      # 計算手法の選択肢(HF, B3LYP)
@@ -144,7 +145,7 @@ qchem_colab_app/
 │   │   ├── cube.py                    # cubeファイルの値の読み取り(PySCFに依存しない)
 │   │   ├── elements.py                # 元素のデータ(原子番号・共有結合半径。H〜Xe)
 │   │   ├── gamess_input.py            # GAMESSのインプットファイル(.inp)の読み書き
-│   │   ├── runtime.py                  # GPUの判定(nvidia-smi・torch.cuda)
+│   │   ├── runtime.py                  # GPUの判定・実行環境の版の確認
 │   │   ├── ase_bridge.py               # 共通の構造→ASEのAtoms
 │   │   ├── version.py                 # バージョン番号(__version__。リポジトリ全体で1か所だけ)
 │   │   ├── io_reader.py             # 構造ファイルの読み込み・入力バリデーション
@@ -239,7 +240,7 @@ qchem_colab_app/
 テストだけがスキップされる。詳しくは「ローカルの開発環境」)。
 
 ```
-python3.12 -m unittest discover -s tests -p "test_*.py"
+python -m unittest discover -s tests -p "test_*.py"
 ```
 
 ## パッケージ構成の目的
@@ -449,8 +450,8 @@ ASEの`VibrationsData.from_2d`との一致を、`tests/test_uma_freq.py`は、AS
 `requirements-lock.txt`・`requirements-uma-lock.txt`は、`pip freeze`の全量(Colabのプリインストール分を含め、700個以上)ではなく、
 `requirements*.txt`に明示したパッケージ(PySCF版では、`gpu4pyscf`関連も)だけを、ノートブックのセルが抜き出して生成する。
 全量を書くと、インストールのセルが700回以上の`pip install`になり、非常に時間がかかるため。間接的な依存パッケージのバージョンは
-固定されないが、Colabの「ランタイムバージョン」を固定していれば、基盤部分は変わらず、失敗時も1パッケージずつの
-インストールで原因を特定できる。
+固定されない。Colabのランタイムは常に最新版を使うため、基盤部分(Python・numpy・torchなど)は、ランタイムの更新で変わる。
+更新は「現在の実行環境を確認する」セルが知らせる。インストールの失敗は、1パッケージずつのインストールで原因を特定する。
 
 ## ノートブックのランタイム設定(メタデータの例)
 
@@ -458,25 +459,33 @@ ASEの`VibrationsData.from_2d`との一致を、`tests/test_uma_freq.py`は、AS
 "metadata": {
   "accelerator": "GPU",
   "colab": {
-    "gpuType": "T4",
-    "runtime_attributes": { "runtime_version": "2026.07" }
+    "gpuType": "T4"
   }
 }
 ```
 
-UMA版(`ColabApp_UMA.ipynb`)は、T4 GPU・ランタイム2026.07を記録する。PySCF版(`ColabApp.ipynb`)は、不特定多数の利用者の
+UMA版(`ColabApp_UMA.ipynb`)は、T4 GPUを記録する。PySCF版(`ColabApp.ipynb`)は、不特定多数の利用者の
 GPU割り当てを消費しないよう、「ハードウェアアクセラレータ: なし(CPU)」のままにする(GPUランタイムなら、GPU4PySCFを自動で使う)。
+
+どちらも、ランタイムの版(`runtime_attributes.runtime_version`)は記録しない。Colabが過去の版を提供する期間は
+公開から1年のため、固定すると、いずれ使えなくなる。
+
+## Colabのランタイムが更新されたときの対応
+
+動作を確認した環境は、`config/colab_runtime.yaml`に記録する。「現在の実行環境を確認する」セル(PySCF版「1-d」、UMA版「1-c」)が、
+現在の版と記録を比べ、違えば警告する(実行は止めない)。更新するときは、次の順で進める。
+
+1. `feature/名前`のブランチを`BRANCH`に指定し、PySCF版・UMA版を最新のランタイムで最後まで実行して、動作を確認する。環境の表示は、依存ライブラリのインストール前に確認する(実行し直すときは「ランタイムを接続解除して削除」を選ぶ。セッションの再起動では、インストール済みの版が残る)。失敗する場合は、コードや`requirements*.txt`を直す。
+2. `config/colab_runtime.yaml`の`runtime`(`label`・`verified_on`・`python`)と`expected_environment`を、確認した値に更新する。
+3. Pythonの版が変わった場合は、Macの仮想環境を同じ版で作り直す(`tests/test_colab_runtime.py`が版の違いを検出する)。「ローカルの開発環境」のライブラリの版の記載も更新する。
+4. 単体テストを通し、リリースのときに、最新のランタイムで生成したlockファイルを`main`に反映する。
 
 ## 今後の予定・検討中の事項
 
 - **仕様書に、ファイル単位の関連テストと関連ファイルを自動で集計する**: 現在は、項目ごとの「関連テスト」の和集合を、手順(「作業のルール」)で
   求めている。`tests/spec_analysis.py`に、ソースファイルごとの「関連テスト」「関連設定(`load_yaml`の名前)」「関連ノートブック」を集計して
-  表示する機能(`python3.12 tests/spec_analysis.py --files uma_backend/uma_engine.py`のような引数)を足し、`tests/test_agents_spec.py`で
+  表示する機能(`python tests/spec_analysis.py --files uma_backend/uma_engine.py`のような引数)を足し、`tests/test_agents_spec.py`で
   検査する案。実装の手順は、利用者が`spec_analysis.py`・`test_agents_spec.py`と`tests/`全体をそろえて、別の作業として行う。
-- **Colabのランタイムを、常に最新版で動かす**: 過去のランタイムの版は、公開から1年だけ選べる。ノートブックのランタイム固定
-  (`runtime_version`)をやめ、「現在の実行環境を確認する」セルが、確認済みの実行環境との違い(ランタイムの更新)を検出して知らせる方式に
-  変える。確認済みの実行環境の記録は、`config/`に置き、ランタイムが更新されたら、Colab実機で確認してから、記録を更新する。
-  `feature/colab-latest-runtime`で、ノートブックとそのテストを変更して進める。
 - **PySCF版のノートブックへの対応**: ipywidgetsが8.x系に更新された場合に備えて、UMA版の「II-0」のセルと同様のセルを
   `ColabApp.ipynb`にも追加することを検討する。
 - **2つ目の計算目的を追加するとき**: 上記「新しい計算目的を追加するときの方針」の方式を導入する。
@@ -540,7 +549,7 @@ GPU割り当てを消費しないよう、「ハードウェアアクセラレ�
 2. `README.md`冒頭の「現在のバージョン」を、`vX.Y.Z`に更新する(`tests/test_readme.py`が、`__version__`との一致、リンク、コードフェンス、
    記載ファイルの存在を検査する)。
 3. このファイル末尾の「仕様書」と「ディレクトリ構成」を見直し、追加・変更したファイルと仕様を反映する。
-4. テストが通ることを確認する(`python3.12 -m unittest discover -s tests -p "test_*.py"`)。
+4. テストが通ることを確認する(`python -m unittest discover -s tests -p "test_*.py"`)。
 5. Colab実機で動作を確認したあと、`main`上で`git tag -a vX.Y.Z -m "変更内容"`を作成して、pushする。
 
 ### lockファイルの運用(`main`ブランチだけでGit管理する)
@@ -567,7 +576,7 @@ GPU割り当てを消費しないよう、「ハードウェアアクセラレ�
   - `main`を`develop`にマージしない(lockファイルが`develop`に入ってしまう)。マージは、常に`develop`→`main`の向き。
   - `develop`・`feature/*`では、lockファイルを`git add -f`しない。
   - `main`から`develop`へ切り替えると、lockファイルが作業フォルダから消える。`main`にだけ存在するためで、正常。
-  - Colabのランタイムのバージョンが変わった場合は、lockの内容が合わなくなることがある。そのときは、lockを削除して、Colabで再生成する。
+  - Colabのランタイムが更新された場合は、lockの内容が合わなくなることがある。そのときは、lockを削除して、Colabで再生成する。
 
 ### `AGENTS.md`のGit管理(`main`では追跡しない、`develop`・`feature/*`では追跡する)
 
@@ -654,7 +663,7 @@ GPU割り当てを消費しないよう、「ハードウェアアクセラレ�
 - **テストの`ResourceWarning: unclosed file`**: PySCFの`SCF`オブジェクトは、作るたびに、チェックポイント用の一時ファイルを開く。
   オブジェクトが循環参照のまま解放されると、PySCF側で閉じられず、テストの終了時に警告が複数出る(このリポジトリの`open()`が原因ではない。
   `with`の外の`open()`がないことは、構文解析で確認した)。`tests/real_molecules.py`が、読み込み時に`pyscf.scf.hf.MUTE_CHKFILE = True`にして、
-  一時ファイルを作らないようにしている。新しい警告が出たら、`python3.12 -X dev -X tracemalloc=15 -W always -m unittest ...`で、ファイルを
+  一時ファイルを作らないようにしている。新しい警告が出たら、`python -X dev -X tracemalloc=15 -W always -m unittest ...`で、ファイルを
   開いた場所を調べる。
 - **PySCFの虚振動の表現**: `pyscf.hessian.thermo.harmonic_analysis`は、既定(`imaginary_freq=True`)では、虚振動を、実部が0の複素数
   (例: `0+2268j`)で返す。実部だけを取ると`0.0`になり、虚振動が検出されない(v0.2.2で、実物のPySCF 2.14.0で確認して直した)。
@@ -699,16 +708,16 @@ GPU割り当てを消費しないよう、「ハードウェアアクセラレ�
 
 呼出先・呼出元は、プロジェクト内のものだけを、テストを除いて書く。他のモジュールの項目は`gui.parts.ChargeInput`のようにパッケージ名からの名前で、同じモジュールの項目は短い名前で書く。名前の後ろの括弧は、呼出しの種類を表す(「定数」: 定数の参照、「コールバックとして登録」: 呼出しをイベントやコールバックに任せる登録、「例外の捕捉」: `except`での捕捉、「属性として参照」: プロパティの参照)。クラスの「呼出先」は、`__init__`の呼出先、「呼出元」は、そのクラスを生成する箇所である。モジュール内の項目は、ソースファイルの定義の順に並べる。
 
-「呼出先」「呼出元」「関連テスト」の行は、**手で書かず**、`python3.12 tests/spec_analysis.py --fix`が、ソースとテストの構文解析から更新する。`tests/test_agents_spec.py`が、これらの行が最新か、ソースの定義すべてに項目があるか(逆も同じ)を検査する(`AGENTS.md`がない`main`ブランチでは、スキップする)。構文解析では分からない呼出し(型の分からない変数の属性の参照など)は、`tests/spec_analysis.py`の`MANUAL_EDGES`に足す。関連テストは、テストに、その名前があり、かつ、(名前がプロジェクト全体で1つだけ、またはテストがそのモジュールをimportしている)ときに挙げる(メソッド・プロパティは、モジュールのimportと、クラス名・メソッド名の両方が必要)。関数・クラス・メソッド・公開定数を追加・変更・削除したときは、項目の文章(引数・戻り値・目的など)を手で直してから、`--fix`を実行する。
+「呼出先」「呼出元」「関連テスト」の行は、**手で書かず**、`python tests/spec_analysis.py --fix`が、ソースとテストの構文解析から更新する。`tests/test_agents_spec.py`が、これらの行が最新か、ソースの定義すべてに項目があるか(逆も同じ)を検査する(`AGENTS.md`がない`main`ブランチでは、スキップする)。構文解析では分からない呼出し(型の分からない変数の属性の参照など)は、`tests/spec_analysis.py`の`MANUAL_EDGES`に足す。関連テストは、テストに、その名前があり、かつ、(名前がプロジェクト全体で1つだけ、またはテストがそのモジュールをimportしている)ときに挙げる(メソッド・プロパティは、モジュールのimportと、クラス名・メソッド名の両方が必要)。関数・クラス・メソッド・公開定数を追加・変更・削除したときは、項目の文章(引数・戻り値・目的など)を手で直してから、`--fix`を実行する。
 
 - `ColabApp.ipynb`
-  - 目的: PySCF 版の Colab 実行入口。実行環境の表示、GitHub からのブランチ／タグ選択取得、依存関係と任意 GPU4PySCF の導入、lock ファイルの生成、サンプル構造の作成、`gui.pyscf_screen.build_app()` の表示を順に行う。目的はブラウザだけで PySCF 計算を実行可能にすること。すべてのコードセルは、メタデータ `cellView: form` と先頭行の `#@title 題名` により、既定でコードを折りたたんで題名だけを表示する（ColabReaction と同じ方式。クリックすればコードを開ける）
-  - 呼出先: `gui.pyscf_screen.build_app`
+  - 目的: PySCF 版の Colab 実行入口。GitHub からのブランチ／タグ選択取得、実行環境の版の確認、依存関係と任意 GPU4PySCF の導入、lock ファイルの生成、サンプル構造の作成、`gui.pyscf_screen.build_app()` の表示を順に行う。目的はブラウザだけで PySCF 計算を実行可能にすること。すべてのコードセルは、メタデータ `cellView: form` と先頭行の `#@title 題名` により、既定でコードを折りたたんで題名だけを表示する（ColabReaction と同じ方式。クリックすればコードを開ける）
+  - 呼出先: `common_backend.runtime.environment_report`、`gui.pyscf_screen.build_app`
   - 呼出元: なし（利用者が Colab で開いて実行する入口）
 
 - `ColabApp_UMA.ipynb`
-  - 目的: UMA 版の Colab 実行入口。Hugging Face の利用案内とトークンの環境変数への設定、UMA 用依存関係の導入、GPU 確認、ウィジェット表示の準備、`gui.uma_screen.build_app()` の表示を行う。トークンをノートブックの保存状態や GUI 状態へ残さない設計を採る。すべてのコードセルは、メタデータ `cellView: form` と先頭行の `#@title 題名` により、既定でコードを折りたたんで題名だけを表示する（ColabReaction と同じ方式。クリックすればコードを開ける）
-  - 呼出先: `uma_backend.uma_hf.login_from_environment`、`uma_backend.uma_hf.check_model_access`、`uma_backend.uma_hf.UmaSetupError`（例外の捕捉）、`gui.uma_screen.build_app`
+  - 目的: UMA 版の Colab 実行入口。実行環境の版の確認、Hugging Face の利用案内とトークンの環境変数への設定、UMA 用依存関係の導入、GPU 確認、ウィジェット表示の準備、`gui.uma_screen.build_app()` の表示を行う。トークンをノートブックの保存状態や GUI 状態へ残さない設計を採る。すべてのコードセルは、メタデータ `cellView: form` と先頭行の `#@title 題名` により、既定でコードを折りたたんで題名だけを表示する（ColabReaction と同じ方式。クリックすればコードを開ける）
+  - 呼出先: `common_backend.runtime.environment_report`、`uma_backend.uma_hf.login_from_environment`、`uma_backend.uma_hf.check_model_access`、`uma_backend.uma_hf.UmaSetupError`（例外の捕捉）、`gui.uma_screen.build_app`
   - 呼出元: なし（利用者が Colab で開いて実行する入口）
 
 - `README.md`
@@ -774,8 +783,8 @@ GPU割り当てを消費しないよう、「ハードウェアアクセラレ�
     - 戻り値: パース結果
     - 目的: 設定読込みを一元化し、ファイルが無いときは配置を確認する日本語メッセージの `FileNotFoundError` にする
     - 呼出先: `CONFIG_DIR`（定数）
-    - 呼出元: `gui.builder_screen.BuilderPanel.__init__`、`gui.builder_screen.StructurePreview.render`、`gui.pyscf_screen.build_app`、`gui.uma_screen.build_app`、`pyscf_backend.engine._load_basis`、`pyscf_backend.engine._load_functional`、`uma_backend.uma_engine.load_predictor`
-    - 関連テスト: `tests/test_builder_geometry.py`、`tests/test_config.py`、`tests/test_config_loader.py`、`tests/test_gamess_input.py`、`tests/test_pipeline.py`、`tests/test_uma_config.py`
+    - 呼出元: `common_backend.runtime.environment_report`、`gui.builder_screen.BuilderPanel.__init__`、`gui.builder_screen.StructurePreview.render`、`gui.pyscf_screen.build_app`、`gui.uma_screen.build_app`、`pyscf_backend.engine._load_basis`、`pyscf_backend.engine._load_functional`、`uma_backend.uma_engine.load_predictor`
+    - 関連テスト: `tests/test_builder_geometry.py`、`tests/test_colab_runtime.py`、`tests/test_config.py`、`tests/test_config_loader.py`、`tests/test_gamess_input.py`、`tests/test_pipeline.py`、`tests/test_runtime.py`、`tests/test_uma_config.py`
 
 - `cube.py`
 
@@ -1034,7 +1043,7 @@ GPU割り当てを消費しないよう、「ハードウェアアクセラレ�
 
 - `runtime.py`
 
-  計算を実行する環境（GPU の有無）の判定。画面にも計算エンジンにも依存しない。`nvidia_gpu_detected`（GPU ランタイムが割り当てられているか）と `torch_cuda_available`（PyTorch が CUDA を使えるか）は、答える問いが違う。PySCF 版は、GPU4PySCF を読み込む前に決めるため前者を、UMA 版は、推論が torch で動くため後者を使う。
+  計算を実行する環境（GPU の有無・Colab のランタイムの版）の判定。画面にも計算エンジンにも依存しない。`nvidia_gpu_detected`（GPU ランタイムが割り当てられているか）と `torch_cuda_available`（PyTorch が CUDA を使えるか）は、答える問いが違う。PySCF 版は、GPU4PySCF を読み込む前に決めるため前者を、UMA 版は、推論が torch で動くため後者を使う。
 
   - `nvidia_gpu_detected() -> bool`
     - 引数: なし
@@ -1052,6 +1061,38 @@ GPU割り当てを消費しないよう、「ハードウェアアクセラレ�
     - 呼出先: なし
     - 呼出元: `uma_backend.uma_pipeline.run_calculation`
     - 関連テスト: `tests/test_runtime.py`、`tests/test_uma_pipeline.py`
+
+  - `_ubuntu_version(os_release_path)`
+    - 引数: os-release ファイルのパス
+    - 戻り値: Ubuntu の版。Ubuntu 以外・読めない場合は `None`
+    - 目的: OS の版を調べる
+    - 呼出先: なし
+    - 呼出元: `current_environment`
+    - 関連テスト: なし
+
+  - `_package_version(name)`
+    - 引数: パッケージ名
+    - 戻り値: ローカルバージョンを除いた版。未導入は `None`
+    - 目的: import せずに版を調べる
+    - 呼出先: なし
+    - 呼出元: `current_environment`
+    - 関連テスト: なし
+
+  - `current_environment(os_release_path="/etc/os-release") -> dict`
+    - 引数: os-release ファイルのパス（テストで差し替える）
+    - 戻り値: `ubuntu`・`python`・`numpy`・`torch` の版。分からないものは `None`
+    - 目的: 現在の実行環境の版を調べる。`+cu128` などは除き、torch は import しない
+    - 呼出先: `_ubuntu_version`、`_package_version`
+    - 呼出元: `environment_report`
+    - 関連テスト: `tests/test_runtime.py`
+
+  - `environment_report(current=None) -> str`
+    - 引数: 版の辞書（省略時は現在の環境）
+    - 戻り値: 画面表示用の文章
+    - 目的: `config/colab_runtime.yaml` の記録と完全一致で比べ、違いを警告する
+    - 呼出先: `common_backend.config_loader.load_yaml`、`current_environment`
+    - 呼出元: `ColabApp.ipynb`、`ColabApp_UMA.ipynb`
+    - 関連テスト: `tests/test_runtime.py`
 
 - `version.py`
 
@@ -3119,6 +3160,10 @@ YAML に選択肢と既定値を置き、既存パイプライン内の手法・
 
   UMA GUI に提示する FAIR-Chem のモデルキーと表示名を定義する。
 
+- `colab_runtime.yaml`
+
+  動作を確認した Colab のランタイムの記録。`runtime`（版の表記 `label`・確認日 `verified_on`・Python の版 `python`）と、`expected_environment`（インストール前の版）。`common_backend.runtime.environment_report` が読む。
+
 - `uma_defaults.yaml`
 
   UMA GUI、タスク名、ASE 最適化、数値振動数解析、入力検証の既定値を定義する。
@@ -3150,7 +3195,7 @@ YAML に選択肢と既定値を置き、既存パイプライン内の手法・
 
 ### tests
 
-テストは `python3.12 -m unittest discover -s tests -p "test_*.py"` で実行する(「ローカルの開発環境」を参照)。PySCF・ASE・py3Dmol・geomeTRIC・ipywidgets・torch・fairchem は、入っていれば実物を使い(`real_molecules.py`)、入っていなければ、そのテストだけをスキップする。実際のモデルの読み込み・推論(Hugging Face のトークンが必要)・GPU は、フェイクの環境・差し替えで境界だけを検証する。以下は各テストモジュールが検証するプロジェクト内の関数・クラス・ファイルの完全一覧である。
+テストは `python -m unittest discover -s tests -p "test_*.py"` で実行する(「ローカルの開発環境」を参照)。PySCF・ASE・py3Dmol・geomeTRIC・ipywidgets・torch・fairchem は、入っていれば実物を使い(`real_molecules.py`)、入っていなければ、そのテストだけをスキップする。実際のモデルの読み込み・推論(Hugging Face のトークンが必要)・GPU は、フェイクの環境・差し替えで境界だけを検証する。以下は各テストモジュールが検証するプロジェクト内の関数・クラス・ファイルの完全一覧である。
 
 - `fake_gui_env.py`
 
@@ -3162,7 +3207,7 @@ YAML に選択肢と既定値を置き、既存パイプライン内の手法・
 
 - `test_agents_spec.py`
 
-	対象: `AGENTS.md`の仕様書(`tests/spec_analysis.py`の解析と突き合わせる)。ソースの定義すべてに仕様書の項目があること(逆も同じ)、「呼出先」「呼出元」「関連テスト」の行が最新であること(古ければ`python3.12 tests/spec_analysis.py --fix`で更新する)、`tests/`のテストファイルすべてに、この節の項目があること(逆も同じ)を検査する。`AGENTS.md`がない`main`ブランチでは、スキップする。
+	対象: `AGENTS.md`の仕様書(`tests/spec_analysis.py`の解析と突き合わせる)。ソースの定義すべてに仕様書の項目があること(逆も同じ)、「呼出先」「呼出元」「関連テスト」の行が最新であること(古ければ`python tests/spec_analysis.py --fix`で更新する)、`tests/`のテストファイルすべてに、この節の項目があること(逆も同じ)を検査する。`AGENTS.md`がない`main`ブランチでは、スキップする。
 
 - `test_analysis_pyscf.py`
 
@@ -3187,6 +3232,10 @@ YAML に選択肢と既定値を置き、既存パイプライン内の手法・
 - `test_gamess_input.py`
 
 	対象: `common_backend.gamess_input`(書き出しと読み込みの往復、列の位置と行の長さ、基底関数の書き方、エラー)。
+
+- `test_colab_runtime.py`
+
+	対象: `config/colab_runtime.yaml` と `ColabApp.ipynb`, `ColabApp_UMA.ipynb`。記録の Python の版が互いに合うこと、単体テストの Python が記録の版であること、ランタイムの版を固定していないこと、環境確認セルがコード取得の後・インストールの前にあることを検証する。
 
 - `test_colab_widgets.py`
 
@@ -3271,7 +3320,7 @@ Colab では、ファイル選択ボタンが画面に置かれていないこ�
 
 - `test_package_layering.py`
 
-	対象: リポジトリのパッケージ構成と、import の依存の向き。ルート直下に `.py` が無いこと、`qchem_colab_app` の下が `common_backend`・`gui`・`pyscf_backend`・`uma_backend` だけであること、最上位と各パッケージの `__init__.py` が何も import しない（再エクスポートをしない）こと、各パッケージが許された依存先（`gui` → `pyscf_backend`・`uma_backend` → `common_backend`）だけを import していること（関数の中の import も含む。相対 import は不可）、バックエンドが `ipywidgets`・`IPython` を import しないこと、`gui` の共通部品が計算エンジンのパッケージを import せず、各画面が自分のエンジンだけを呼ぶこと、ノートブックが `gui` の画面と `uma_backend.uma_hf` だけを import し、各ノートブックが自分の画面を1つだけ読み込むことを、ソースの構文解析で検証する（ipywidgets などが無くても動く）。
+	対象: リポジトリのパッケージ構成と、import の依存の向き。ルート直下に `.py` が無いこと、`qchem_colab_app` の下が `common_backend`・`gui`・`pyscf_backend`・`uma_backend` だけであること、最上位と各パッケージの `__init__.py` が何も import しない（再エクスポートをしない）こと、各パッケージが許された依存先（`gui` → `pyscf_backend`・`uma_backend` → `common_backend`）だけを import していること（関数の中の import も含む。相対 import は不可）、バックエンドが `ipywidgets`・`IPython` を import しないこと、`gui` の共通部品が計算エンジンのパッケージを import せず、各画面が自分のエンジンだけを呼ぶこと、ノートブックが `gui` の画面・`uma_backend.uma_hf`・`common_backend.runtime` だけを import し、各ノートブックが自分の画面を1つだけ読み込むことを、ソースの構文解析で検証する（ipywidgets などが無くても動く）。
 
 - `test_readme.py`
 
@@ -3283,7 +3332,7 @@ Colab では、ファイル選択ボタンが画面に置かれていないこ�
 
 - `test_runtime.py`
 
-	対象: `common_backend.runtime.nvidia_gpu_detected`, `torch_cuda_available`。`subprocess.run` を差し替え（戻り値は実物の `subprocess.CompletedProcess`）、`nvidia-smi` の成功・失敗・コマンド不在・タイムアウトで GPU 有無を正しく判定すること、実物の torch の `cuda.is_available` だけを差し替えて、CUDA の可否と、torch 未導入時の `False`、2 つの判定が独立であること(GPU ランタイムでも CPU 版の torch なら、前者だけが `True`)を検証する。torch が入っていない環境では、torch を使うテストだけをスキップする。
+	対象: `common_backend.runtime.nvidia_gpu_detected`, `torch_cuda_available`, `current_environment`, `environment_report`。版の取得(Ubuntu・ローカルバージョンの除去・未導入)と、記録と同じ・違う場合の表示も検証する。`subprocess.run` を差し替え（戻り値は実物の `subprocess.CompletedProcess`）、`nvidia-smi` の成功・失敗・コマンド不在・タイムアウトで GPU 有無を正しく判定すること、実物の torch の `cuda.is_available` だけを差し替えて、CUDA の可否と、torch 未導入時の `False`、2 つの判定が独立であること(GPU ランタイムでも CPU 版の torch なら、前者だけが `True`)を検証する。torch が入っていない環境では、torch を使うテストだけをスキップする。
 
 - `test_uma_config.py`
 
@@ -3307,7 +3356,7 @@ Colab では、ファイル選択ボタンが画面に置かれていないこ�
 
 - `test_uma_notebook.py`
 
-	対象: `ColabApp_UMA.ipynb` と `uma_backend.uma_notice.notice_text` が示す一次情報。ノートブックのメタデータ、セル ID、保存出力、トークン非保存、トークン入力セルの順序、ライセンス案内（一次情報へのリンクと、引用の要否を利用者に委ねる文面。論文の書誌は載せない）の位置・内容を検証する。
+	対象: `ColabApp_UMA.ipynb` と `uma_backend.uma_notice.notice_text` が示す一次情報。ノートブックのメタデータ(T4 GPU の記録)、セル ID、保存出力、トークン非保存、トークン入力セルの順序、ライセンス案内（一次情報へのリンクと、引用の要否を利用者に委ねる文面。論文の書誌は載せない）の位置・内容を検証する。
 
 - `test_uma_notice_report.py`
 

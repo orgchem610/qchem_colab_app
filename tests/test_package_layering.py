@@ -133,7 +133,7 @@ class TestDependencyDirection(unittest.TestCase):
 
 
 class TestNotebooks(unittest.TestCase):
-    """ノートブックが読み込んでよいのは、gui の画面と、環境準備用の uma_backend.uma_hf だけ。"""
+    """ノートブックが読み込んでよいのは、gui の画面と、環境準備用の uma_backend.uma_hf・common_backend.runtime だけ。"""
 
     @staticmethod
     def _code(name):
@@ -154,6 +154,8 @@ class TestNotebooks(unittest.TestCase):
                         if target == "gui":
                             continue
                         if target == "uma_backend" and (sub == "uma_hf" or names == ["uma_hf"]):
+                            continue
+                        if target == "common_backend" and sub == "runtime":
                             continue
                         violations.append(f"{name}: {module} {names}")
         self.assertEqual(violations, [])
