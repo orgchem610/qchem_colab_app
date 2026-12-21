@@ -84,13 +84,13 @@
 ### 確認の順序(単体テスト → GitHubへの反映 → Colab実機での動作確認)
 
 利用者は、Colab実機での動作確認を、GitHubにコミットしたあと、GitHub上のノートブックへのリンクから開いて行う
-(「1-b」セルの`BRANCH`に、確認するブランチ名を指定する)。そのため、Claudeは、手順を案内するとき、次の順序を守る。
+(「1-a」セルの`BRANCH`に、確認するブランチ名を指定する)。そのため、Claudeは、手順を案内するとき、次の順序を守る。
 
 1. **単体テスト**: 変更を反映したあと、`python -m unittest discover -s tests -p "test_*.py"`(と、仕様書を変更したときは
    `python tests/spec_analysis.py --fix`)を実行して、通ることを確認する。通らなければ、GitHubに反映しない。
 2. **GitHubへの反映**: `feature/名前`にコミットして、`git push origin feature/名前`する。Colabは、GitHubにあるファイルを使うため、
    pushしないと、Colab実機に変更が届かない。
-3. **Colab実機での動作確認**: GitHub上の`feature/名前`のノートブックへのリンクを開き、「1-b」セルの`BRANCH`を`feature/名前`にして、
+3. **Colab実機での動作確認**: GitHub上の`feature/名前`のノートブックへのリンクを開き、「1-a」セルの`BRANCH`を`feature/名前`にして、
    上から実行する(PySCF版・UMA版のうち、変更に関係する版を確認する。変更が共通の画面部品に及ぶときは、両方)。
 4. 確認が取れたら、`develop`に合流させる(「基本の流れ」の3)。確認で問題が見つかったら、`feature/名前`で直して、1からやり直す。
 
@@ -243,6 +243,7 @@ qchem_colab_app/
     ├── test_gui_output.py            # ダウンロード名・ダウンロード項目
     ├── test_gui_parts.py             # 共通の画面部品(電荷・スピン多重度の入力を含む。ipywidgets・Colabの代用品を使用)
     ├── test_notebooks_hidden_code.py  # 両ノートブックのコードセルが、既定でコード非表示になっているか
+    ├── test_notebooks_structure.py    # 両ノートブックのセルの番号の並びと、取得セル・ウィジェット準備セルの位置
     ├── fake_gui_env.py                # test_gui_parts.py用の、ipywidgets・Colabの代用品
     ├── real_molecules.py                # 実物のライブラリの有無の判定と、小さな分子・SCFの結果(PySCF)。テストの代用品ではなく、実物を使うための補助
     ├── test_uma_*.py                   # UMA版(振動数の結果のまとめ・最適化・認証・計算の流れ・ログ・設定・ノートブックの構成など)
@@ -383,8 +384,8 @@ python -m unittest discover -s tests -p "test_*.py"
 Colabのランタイムには、ipywidgets 7.7.1が入っている。Colab標準のGUI表示の仕組みは7.x向けで、8.xが読み込まれると、
 Colab公式の「カスタムウィジェットマネージャー」を有効にしない限り、操作画面が表示されない(「コードスニペット」のパネルが開くだけになる)。
 そのため、`requirements.txt`・`requirements-uma.txt`では、ipywidgetsの版を指定しない(`tests/test_requirements.py`が検査する)。
-別のライブラリが8.xに更新してしまった場合は、UMA版では、ノートブックの「II-0」のセルが`output.enable_custom_widget_manager()`を実行する。
-PySCF版のノートブックには、同じセルを、まだ置いていない(「今後の予定」)。
+別のライブラリが8.xに更新してしまった場合は、両ノートブックの「ウィジェットを表示する準備」のセル(PySCF版は「3」、UMA版は「4」)が、
+`output.enable_custom_widget_manager()`を実行する。
 
 ### Hugging Faceのトークン(UMA版)
 
@@ -489,7 +490,7 @@ GPU割り当てを消費しないよう、「ハードウェアアクセラレ�
 
 ## Colabのランタイムが更新されたときの対応
 
-動作を確認した環境は、`config/colab_runtime.yaml`に記録する。「現在の実行環境を確認する」セル(PySCF版「1-d」、UMA版「1-c」)が、
+動作を確認した環境は、`config/colab_runtime.yaml`に記録する。「現在の実行環境を確認する」セル(両ノートブックの「1-c」)が、
 現在の版と記録を比べ、違えば警告する(実行は止めない)。更新するときは、次の順で進める。
 
 1. `feature/名前`のブランチを`BRANCH`に指定し、PySCF版・UMA版を最新のランタイムで最後まで実行して、動作を確認する。環境の表示は、依存ライブラリのインストール前に確認する(実行し直すときは「ランタイムを接続解除して削除」を選ぶ。セッションの再起動では、インストール済みの版が残る)。失敗する場合は、コードや`requirements*.txt`を直す。
@@ -503,8 +504,6 @@ GPU割り当てを消費しないよう、「ハードウェアアクセラレ�
   求めている。`tests/spec_analysis.py`に、ソースファイルごとの「関連テスト」「関連設定(`load_yaml`の名前)」「関連ノートブック」を集計して
   表示する機能(`python tests/spec_analysis.py --files uma_backend/uma_engine.py`のような引数)を足し、`tests/test_agents_spec.py`で
   検査する案。実装の手順は、利用者が`spec_analysis.py`・`test_agents_spec.py`と`tests/`全体をそろえて、別の作業として行う。
-- **PySCF版のノートブックへの対応**: ipywidgetsが8.x系に更新された場合に備えて、UMA版の「II-0」のセルと同様のセルを
-  `ColabApp.ipynb`にも追加することを検討する。
 - **2つ目の計算目的を追加するとき**: 上記「新しい計算目的を追加するときの方針」の方式を導入する。
 - **UMA版のTS(遷移状態)探索**: `Sella`(外部パッケージ)またはASE組み込みのDimer法のどちらで実装するかは未定。
 - **座標を固定した構造最適化(スキャン)**: 必要になった時点で、UMA版・PySCF版のそれぞれについて検討する。
@@ -659,7 +658,7 @@ GPU割り当てを消費しないよう、「ハードウェアアクセラレ�
       このコミットが、`develop`の内容と、動作確認済みの最新のlockファイルを、同時に`main`に入れる。
 5. **最新のlockファイルが手に入らなかったときだけ**(`requirements*.txt`を変更したリリースに限る): `git rm requirements-lock.txt requirements-uma-lock.txt` →
    `git commit -m "古いlockファイルを削除(依存パッケージの変更のため)"` → `git push origin main`(`main`にlockファイルが、まだ無い場合は不要)。
-6. **`main`でのColab確認**: 両ノートブックを、「1-b」セルの`BRANCH`を`main`にして、上から実行する。「インストールに使用するファイル」が
+6. **`main`でのColab確認**: 両ノートブックを、「1-a」セルの`BRANCH`を`main`にして、上から実行する。「インストールに使用するファイル」が
    `requirements-lock.txt`(UMA版は`requirements-uma-lock.txt`)になっていることと、動作に問題がないことを確認する。
    lockファイルが使われない場合は、`config/colab_runtime.yaml`の記録と現在の環境を確認する。
    このとき、「2-c」「3-b」のセルが、lockファイルを書き出し直す(上の4の6で反映した内容と同じになるのが、通常)。
@@ -3355,6 +3354,10 @@ Colab では、ファイル選択ボタンが画面に置かれていないこ�
 - `test_notebooks_hidden_code.py`
 
 	対象: `ColabApp.ipynb`, `ColabApp_UMA.ipynb`。すべてのコードセルが `cellView: form` と先頭行の `#@title 題名` を持ち（コード非表示）、題名が重複せず、セル ID が保持されていることを検証する。
+
+- `test_notebooks_structure.py`
+
+	対象: `ColabApp.ipynb`, `ColabApp_UMA.ipynb`。コードセルの題名の番号が、PySCF 版は 1-a〜1-c・2-a〜2-c・3〜5、UMA 版は 1-a〜1-c・2・3-a〜3-c・4〜6 の順に並び、すべてのコードセルが Python として構文上正しいことを検証する。1-a のセルが先頭のコードセルでブランチ・タグの一覧（`git ls-remote`）を `fail()` からだけ表示すること、ウィジェットを表示する準備のセル（`enable_custom_widget_manager`）がインストールのセルより後で `II. Execution Section` より前にあることも検証する。
 
 - `test_optimization.py`
 
