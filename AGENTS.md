@@ -103,8 +103,8 @@ Claudeが、コミット・pushのコマンドを案内するのは、単体テ�
 - Python: `config/colab_runtime.yaml`の`runtime.python`と同じ版。仮想環境を有効にして、コマンドは版を付けず`python`と書く
 - 仮想環境: プロジェクトルート直下の`.venv/`(Gitの管理外)。有効にするコマンドは`source .venv/bin/activate`
   (有効にすると、プロンプトの先頭に`(.venv)`が付く)
-- 主なライブラリの版(2026-10-22に確認。fairchem-coreは、`requirements-uma.txt`の下限が2.27になったため、環境を作り直したときに更新される): ase 3.29.0、fairchem-core 2.23.0、geometric 1.1.1、ipython 9.17.1、ipywidgets 8.1.9、
-  numpy 2.4.6、py3Dmol 2.5.5、pyscf 2.14.0、PyYAML 6.0.3、scipy 1.18.1、torch 2.13.0。版が変わったら、ここを更新する
+- 主なライブラリの版(2026-12-21に確認): ase 3.30.0、fairchem-core 2.27.0、geometric 1.1.1、huggingface_hub 2.8.0、ipython 9.19.1、ipywidgets 8.1.9、
+  numpy 2.4.6、py3Dmol 3.0.0、pyscf 2.15.0、PyYAML 6.0.5、scipy 1.18.1、torch 2.13.0。版が変わったら、ここを更新する
   (確認のコマンド: `python -m pip list`)
 - 単体テストの実行: `python -m unittest discover -s tests -p "test_*.py"`(1分以内)。仕様書の更新: `python tests/spec_analysis.py --fix`
 - このファイルは、GitHubにも送られるため、ユーザー名を含むフォルダの絶対パス・トークン等は書かない
@@ -475,7 +475,7 @@ GPU割り当てを消費しないよう、「ハードウェアアクセラレ�
 動作を確認した環境は、`config/colab_runtime.yaml`に記録する。「現在の実行環境を確認する」セル(PySCF版「1-d」、UMA版「1-c」)が、
 現在の版と記録を比べ、違えば警告する(実行は止めない)。更新するときは、次の順で進める。
 
-1. `feature/名前`のブランチを`BRANCH`に指定し、PySCF版・UMA版を最新のランタイムで最後まで実行して、動作を確認する。失敗する場合は、コードや`requirements*.txt`を直す。
+1. `feature/名前`のブランチを`BRANCH`に指定し、PySCF版・UMA版を最新のランタイムで最後まで実行して、動作を確認する。環境の表示は、依存ライブラリのインストール前に確認する(実行し直すときは「ランタイムを接続解除して削除」を選ぶ。セッションの再起動では、インストール済みの版が残る)。失敗する場合は、コードや`requirements*.txt`を直す。
 2. `config/colab_runtime.yaml`の`runtime`(`label`・`verified_on`・`python`)と`expected_environment`を、確認した値に更新する。
 3. Pythonの版が変わった場合は、Macの仮想環境を同じ版で作り直す(`tests/test_colab_runtime.py`が版の違いを検出する)。「ローカルの開発環境」のライブラリの版の記載も更新する。
 4. 単体テストを通し、リリースのときに、最新のランタイムで生成したlockファイルを`main`に反映する。
