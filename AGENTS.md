@@ -103,6 +103,23 @@ Claudeが、コミット・pushのコマンドを案内するのは、単体テ�
 - Python: `config/colab_runtime.yaml`の`runtime.python`と同じ版。仮想環境を有効にして、コマンドは版を付けず`python`と書く
 - 仮想環境: プロジェクトルート直下の`.venv/`(Gitの管理外)。有効にするコマンドは`source .venv/bin/activate`
   (有効にすると、プロンプトの先頭に`(.venv)`が付く)
+- 仮想環境の作成・更新: リポジトリ直下で`bash scripts/setup_dev_env.sh`を実行する。必要なもの: Git、`runtime.python`の版のPython
+  (例: `brew install python@3.13`)、macOS 14以降(`torch` 2.13のビルド済みパッケージの条件)
+
+  | 指定 | 動作 |
+  |---|---|
+  | なし | `.venv`を作る。あれば更新する |
+  | `--recreate` | `.venv`を削除して作り直す |
+  | `--dry-run` | インストールせず、入れるパッケージの一覧を表示する(Pythonと`origin/main`の参照は必要) |
+  | `--test` | 作った後に単体テストを実行する |
+  | `--ref REF` | `origin/main`の代わりに、REFのlockファイルを使う |
+
+- 版の決め方:
+  - `main`のlockファイルの版を「その版以下」にして、ビルド済みパッケージを優先する。作業中のブランチの`requirements*.txt`の下限・上限も
+    同時に指定する(「以下」だけでは、`fairchem-core`がUMA版に必要な2.27より古くなるため)。lockの版が下限より古い場合は使わない
+  - `pyscf`はビルド済みパッケージだけを使う(ソースビルドに失敗するため)。そのため、Colabより古い版が入ることがある
+  - `ipython`・`ipywidgets`は版を指定せずに入れる。Macは8.x系、Colabは7.7.1のため、7.x系の動作はColab実機で確認する
+  - lockにも`requirements*.txt`にもないパッケージ(`torch`・`numpy`・`scipy`など)は、依存関係から決まる
 - 主なライブラリの版(2026-12-21に確認): ase 3.30.0、fairchem-core 2.27.0、geometric 1.1.1、huggingface_hub 2.8.0、ipython 9.19.1、ipywidgets 8.1.9、
   numpy 2.4.6、py3Dmol 3.0.0、pyscf 2.15.0、PyYAML 6.0.5、scipy 1.18.1、torch 2.13.0。版が変わったら、ここを更新する
   (確認のコマンド: `python -m pip list`)
@@ -195,7 +212,10 @@ qchem_colab_app/
 │       ├── uma_freq.py                  # UMAの力から数値Hessianを作る振動数解析(数値計算の本体はcommon_backend/vibration.py)
 │       ├── uma_notice.py                  # UMAのライセンス・引用の一次情報へのリンク
 │       └── uma_report.py                   # 計算ログの組み立て
+├── scripts/
+│   └── setup_dev_env.sh            # Macの単体テスト用の仮想環境(.venv)を作る開発用スクリプト
 └── tests/
+    ├── test_dev_env.py              # setup_dev_env.shの動作(一時的なgitリポジトリと、手元のパッケージ置き場を使用)
     ├── test_io_reader.py / test_config.py / test_visualizer.py   # 入力・設定・分子軌道の可視化(PySCF非依存部分)
     ├── test_cube.py                  # cubeファイルの値の読み取り(common_backend)
     ├── test_gamess_input.py          # GAMESSのインプットファイルの読み書き(common_backend)
@@ -299,9 +319,6 @@ python -m unittest discover -s tests -p "test_*.py"
   - 「①」と「③」は、別々の`StructurePreview`を使う(`pyscf_screen`・`uma_screen`が作り、`StructureFileInput`と
     `EnergyStructureViewer`に、表示を作る関数として渡す)。`StructurePreview`は、最後に作った表示の座標だけを覚える。
     `gui/parts.py`が`builder_backend`を呼び出さないよう(層の規則)、結合の推定は`StructurePreview`(`builder_screen.py`)が行う。
-  - 以前は、「③」だけが、`plot_common.make_atoms_selectable`(別のJavaScript)で原子を選び、数値を`EnergyStructureViewer`が
-    表示していた(原子のクリックだけで選択に加わった)。表示を1か所にするため、この仕組みは削除した(Gitの履歴に残っている)。
-    「③」の選択にも、修飾キーが必要になった。
 - 原子の元素記号と形式電荷は、3Dmol.jsのラベルではなく、重ねたcanvasに描く(手前の原子に隠れる記号を描かないため)。
 - ボタン・切り替え・元素・チェックボックスの状態は`window.qchemBuilderUi`に持ち、表示を作り直しても引き継ぐ。
 - 「① 構造ファイルと計算条件」の構造表示は、同じ`builder_editor.js`を表示専用(`config.readOnly`)で使い、ビルダーと同じ
@@ -477,7 +494,7 @@ GPU割り当てを消費しないよう、「ハードウェアアクセラレ�
 
 1. `feature/名前`のブランチを`BRANCH`に指定し、PySCF版・UMA版を最新のランタイムで最後まで実行して、動作を確認する。環境の表示は、依存ライブラリのインストール前に確認する(実行し直すときは「ランタイムを接続解除して削除」を選ぶ。セッションの再起動では、インストール済みの版が残る)。失敗する場合は、コードや`requirements*.txt`を直す。
 2. `config/colab_runtime.yaml`の`runtime`(`label`・`verified_on`・`python`)と`expected_environment`を、確認した値に更新する。
-3. Pythonの版が変わった場合は、Macの仮想環境を同じ版で作り直す(`tests/test_colab_runtime.py`が版の違いを検出する)。「ローカルの開発環境」のライブラリの版の記載も更新する。
+3. Pythonの版が変わった場合は、`bash scripts/setup_dev_env.sh --recreate`で、Macの仮想環境を作り直す(`tests/test_colab_runtime.py`が版の違いを検出する)。「ローカルの開発環境」のライブラリの版の記載も更新する。
 4. 単体テストを通し、リリースのときに、最新のランタイムで生成したlockファイルを`main`に反映する。
 
 ## 今後の予定・検討中の事項
@@ -740,7 +757,7 @@ GPU割り当てを消費しないよう、「ハードウェアアクセラレ�
 
 - `__init__.py`
 
-  最上位パッケージ（名前空間）の識別用モジュール。公開関数は持たず、何も import しない。プロジェクト固有の名前のパッケージを1つだけ置き、その下に `gui`・`common_backend`・`pyscf_backend`・`uma_backend` を入れることで、他のライブラリの同名のモジュールとの衝突を避ける。
+  最上位パッケージ（名前空間）の識別用モジュール。公開関数は持たず、何も import しない。プロジェクト固有の名前のパッケージを1つだけ置き、その下に `gui`・`common_backend`・`builder_backend`・`pyscf_backend`・`uma_backend` を入れることで、他のライブラリの同名のモジュールとの衝突を避ける。
 
 ### common_backend
 
@@ -2420,7 +2437,7 @@ GPU割り当てを消費しないよう、「ハードウェアアクセラレ�
     - 引数: Colab コールバック接頭辞、任意の構造表示ラベル生成関数、任意の構造表示を作る関数（元素記号、Å 座標から view を作る）
     - 戻り値: `widget` 属性でグラフ、スライダー、3D 表示を公開する部品
     - 目的: エネルギー点、スライダー、対応構造を同期する。構造表示は `structure_renderer` で作る（画面は、原子を選択でき、結合長・結合角・二面角を表示する `gui.builder_screen.StructurePreview.render` を渡す。省略すると、原子を選択できない `plot_common.render_single_structure`）。表示する構造を切り替えると、表示が作り直されるため、原子の選択も解除される
-    - 技術選定: SVG のクリック連携とスライダーの双方を提供し、通信失敗時も構造選択を可能にする。原子の選択と数値の表示は、渡された表示が行う（`gui/parts.py` は `builder_backend` を呼び出せないため、結合の推定を含む表示は、呼び出し側から渡す）。以前は、この部品が原子の選択用のコールバックと数値の表示欄を持っていた
+    - 技術選定: SVG のクリック連携とスライダーの双方を提供し、通信失敗時も構造選択を可能にする。原子の選択と数値の表示は、渡された表示が行う（`gui/parts.py` は `builder_backend` を呼び出せないため、結合の推定を含む表示は、呼び出し側から渡す）。
     - 呼出先: `default_step_label`（コールバックとして登録）、`EnergyStructureViewer._on_slider_changed`（コールバックとして登録）、`gui.colab_widgets.register_callback`、`EnergyStructureViewer._on_plot_clicked`（コールバックとして登録）
     - 呼出元: `gui.pyscf_screen.build_app`、`gui.uma_screen.build_app`
     - 関連テスト: `tests/test_gui_parts.py`
@@ -3193,6 +3210,17 @@ YAML に選択肢と既定値を置き、既存パイプライン内の手法・
   - 呼出元: git（push の前に自動で実行される）
 
 
+### scripts
+
+- `setup_dev_env.sh`
+  - 引数: `--recreate`・`--dry-run`・`--test`・`--ref REF`・`-h`/`--help`。環境変数 `PYTHON`(Pythonの実行ファイル。`config/colab_runtime.yaml`より優先)
+  - 戻り値(終了コード): 0は成功。1はGitのリポジトリ外・Pythonや設定の不足・版の違う`.venv`・インストール失敗。2は引数の誤り
+  - 目的: `main`のlockファイルから、Macの単体テスト用の仮想環境を作る。`--dry-run`は一覧を標準出力に出す。作った参照と日時を`.venv/dev-env-source.txt`に記録する
+  - 技術選定・例外: Colab専用のパッケージ(GPU4PySCF・CUDA関連など)を除き、ローカルバージョン(`+cu128`など)を外す。2つのlockで版が違えば新しい版を使う。
+    `REF`にlockがなければ、作業中のブランチの`requirements*.txt`を使う。lockの版と違う版が入ったときは警告する。版の指定方法は「ローカルの開発環境」を参照。
+    `.venv`を有効にしたまま`--recreate`できるように、`.venv/bin`を`PATH`から外して実行する
+  - 呼出元: 開発者がターミナルで実行する
+
 ### tests
 
 テストは `python -m unittest discover -s tests -p "test_*.py"` で実行する(「ローカルの開発環境」を参照)。PySCF・ASE・py3Dmol・geomeTRIC・ipywidgets・torch・fairchem は、入っていれば実物を使い(`real_molecules.py`)、入っていなければ、そのテストだけをスキップする。実際のモデルの読み込み・推論(Hugging Face のトークンが必要)・GPU は、フェイクの環境・差し替えで境界だけを検証する。以下は各テストモジュールが検証するプロジェクト内の関数・クラス・ファイルの完全一覧である。
@@ -3252,6 +3280,10 @@ YAML に選択肢と既定値を置き、既存パイプライン内の手法・
 - `test_cube.py`
 
 	対象: `common_backend.cube.max_abs_value`。PySCF を実行せず、cube ファイルの値の最大絶対値、ヘッダー部分の値を数えないこと、値がないときの 0.0、原子数が負のヘッダーを検証する。
+
+- `test_dev_env.py`
+
+	対象: `scripts/setup_dev_env.sh`。`--dry-run`で、どのブランチでも`main`のlockを使うこと、Macに入れられないパッケージの除外、ローカルバージョンの除去、2つのlockの統合、下限より古いlockの版を使わないこと、`ipython`・`ipywidgets`の追加、lockがない場合の代用、引数・Python・設定のエラーを検証する。実際のインストールは、PyPIに接続せず、手元に作ったwheelとsdistで、ビルド済みパッケージの優先と警告、`pyscf`をソースビルドしないこと、有効にした`.venv`の作り直しを検証する。Macでの実際のパッケージの取得は対象外。bash・gitがない環境ではスキップする。
 
 - `test_elements.py`
 
@@ -3320,7 +3352,7 @@ Colab では、ファイル選択ボタンが画面に置かれていないこ�
 
 - `test_package_layering.py`
 
-	対象: リポジトリのパッケージ構成と、import の依存の向き。ルート直下に `.py` が無いこと、`qchem_colab_app` の下が `common_backend`・`gui`・`pyscf_backend`・`uma_backend` だけであること、最上位と各パッケージの `__init__.py` が何も import しない（再エクスポートをしない）こと、各パッケージが許された依存先（`gui` → `pyscf_backend`・`uma_backend` → `common_backend`）だけを import していること（関数の中の import も含む。相対 import は不可）、バックエンドが `ipywidgets`・`IPython` を import しないこと、`gui` の共通部品が計算エンジンのパッケージを import せず、各画面が自分のエンジンだけを呼ぶこと、ノートブックが `gui` の画面・`uma_backend.uma_hf`・`common_backend.runtime` だけを import し、各ノートブックが自分の画面を1つだけ読み込むことを、ソースの構文解析で検証する（ipywidgets などが無くても動く）。
+	対象: リポジトリのパッケージ構成と、import の依存の向き。ルート直下に `.py` が無いこと、`qchem_colab_app` の下が `common_backend`・`builder_backend`・`gui`・`pyscf_backend`・`uma_backend` だけであること、最上位と各パッケージの `__init__.py` が何も import しない（再エクスポートをしない）こと、各パッケージが許された依存先（`gui` → `pyscf_backend`・`uma_backend`・`builder_backend` → `common_backend`）だけを import していること（関数の中の import も含む。相対 import は不可）、バックエンドが `ipywidgets`・`IPython` を import しないこと、`gui` の共通部品が計算エンジンのパッケージを import せず、各画面が自分のエンジンだけを呼ぶこと、ノートブックが `gui` の画面・`uma_backend.uma_hf`・`common_backend.runtime` だけを import し、各ノートブックが自分の画面を1つだけ読み込むことを、ソースの構文解析で検証する（ipywidgets などが無くても動く）。
 
 - `test_readme.py`
 
