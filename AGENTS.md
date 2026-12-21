@@ -31,7 +31,7 @@
      `requirements*.txt`と、`tests/test_requirements.py`。ノートブックは、「呼出元」に`ColabApp*.ipynb`が出る項目と、`tests/test_*notebook*.py`。
   4. 画面の変更は、`gui/parts.py`・`gui/*_screen.py`の両方と、`tests/test_gui_parts.py`・`tests/fake_gui_env.py`を確認する。
   5. 洗い出した一覧に、判断の根拠(どの項目の関連テストか)を添えて、利用者に伝える。
-- **修正が必要なテストを探すときは、変更した項目の「関連テスト」を見る**(`python3.12 tests/spec_analysis.py --fix`で、最新にしてから)。
+- **修正が必要なテストを探すときは、変更した項目の「関連テスト」を見る**(`python tests/spec_analysis.py --fix`で、最新にしてから)。
   このリポジトリで定義しているクラス(`Structure`・`FrequencyResult`・`OptimizationResult`など)の代用品には、`SimpleNamespace`ではなく、
   実物のクラスを使う(属性だけを真似る代用品は、属性名の変更や削除が、関連テストから見つからず、テストが古いまま残るため)。
   `gui`・`common_backend`のテストでは、エンジンのパッケージをimportしないため、共通の親クラス(`common_backend.optimization.OptimizationResult`等)を使う。
@@ -86,8 +86,8 @@
 利用者は、Colab実機での動作確認を、GitHubにコミットしたあと、GitHub上のノートブックへのリンクから開いて行う
 (「1-b」セルの`BRANCH`に、確認するブランチ名を指定する)。そのため、Claudeは、手順を案内するとき、次の順序を守る。
 
-1. **単体テスト**: 変更を反映したあと、`python3.12 -m unittest discover -s tests -p "test_*.py"`(と、仕様書を変更したときは
-   `python3.12 tests/spec_analysis.py --fix`)を実行して、通ることを確認する。通らなければ、GitHubに反映しない。
+1. **単体テスト**: 変更を反映したあと、`python -m unittest discover -s tests -p "test_*.py"`(と、仕様書を変更したときは
+   `python tests/spec_analysis.py --fix`)を実行して、通ることを確認する。通らなければ、GitHubに反映しない。
 2. **GitHubへの反映**: `feature/名前`にコミットして、`git push origin feature/名前`する。Colabは、GitHubにあるファイルを使うため、
    pushしないと、Colab実機に変更が届かない。
 3. **Colab実機での動作確認**: GitHub上の`feature/名前`のノートブックへのリンクを開き、「1-b」セルの`BRANCH`を`feature/名前`にして、
@@ -100,13 +100,13 @@ Claudeが、コミット・pushのコマンドを案内するのは、単体テ�
 ### ローカルの開発環境(利用者のMac)
 
 - OS・CPU: macOS(Darwin)、Apple silicon(arm64)。NVIDIAのGPUはないため、GPU4PySCFは入れていない
-- Python: 3.12.15。実行コマンドは`python3.12`(`python3`ではない)
+- Python: `config/colab_runtime.yaml`の`runtime.python`と同じ版。仮想環境を有効にして、コマンドは版を付けず`python`と書く
 - 仮想環境: プロジェクトルート直下の`.venv/`(Gitの管理外)。有効にするコマンドは`source .venv/bin/activate`
   (有効にすると、プロンプトの先頭に`(.venv)`が付く)
 - 主なライブラリの版(2026-10-22に確認。fairchem-coreは、`requirements-uma.txt`の下限が2.27になったため、環境を作り直したときに更新される): ase 3.29.0、fairchem-core 2.23.0、geometric 1.1.1、ipython 9.17.1、ipywidgets 8.1.9、
   numpy 2.4.6、py3Dmol 2.5.5、pyscf 2.14.0、PyYAML 6.0.3、scipy 1.18.1、torch 2.13.0。版が変わったら、ここを更新する
-  (確認のコマンド: `python3.12 -m pip list`)
-- 単体テストの実行: `python3.12 -m unittest discover -s tests -p "test_*.py"`(1分以内)。仕様書の更新: `python3.12 tests/spec_analysis.py --fix`
+  (確認のコマンド: `python -m pip list`)
+- 単体テストの実行: `python -m unittest discover -s tests -p "test_*.py"`(1分以内)。仕様書の更新: `python tests/spec_analysis.py --fix`
 - このファイルは、GitHubにも送られるため、ユーザー名を含むフォルダの絶対パス・トークン等は書かない
 
 ## ディレクトリ構成(各ファイルの役割)
@@ -240,7 +240,7 @@ qchem_colab_app/
 テストだけがスキップされる。詳しくは「ローカルの開発環境」)。
 
 ```
-python3.12 -m unittest discover -s tests -p "test_*.py"
+python -m unittest discover -s tests -p "test_*.py"
 ```
 
 ## パッケージ構成の目的
@@ -477,14 +477,14 @@ GPU割り当てを消費しないよう、「ハードウェアアクセラレ�
 
 1. `feature/名前`のブランチを`BRANCH`に指定し、PySCF版・UMA版を最新のランタイムで最後まで実行して、動作を確認する。失敗する場合は、コードや`requirements*.txt`を直す。
 2. `config/colab_runtime.yaml`の`runtime`(`label`・`verified_on`・`python`)と`expected_environment`を、確認した値に更新する。
-3. Pythonの版が変わった場合は、Macの仮想環境を同じ版で作り直す(`tests/test_colab_runtime.py`が版の違いを検出する)。このファイルのコマンドの版も更新する。
+3. Pythonの版が変わった場合は、Macの仮想環境を同じ版で作り直す(`tests/test_colab_runtime.py`が版の違いを検出する)。「ローカルの開発環境」のライブラリの版の記載も更新する。
 4. 単体テストを通し、リリースのときに、最新のランタイムで生成したlockファイルを`main`に反映する。
 
 ## 今後の予定・検討中の事項
 
 - **仕様書に、ファイル単位の関連テストと関連ファイルを自動で集計する**: 現在は、項目ごとの「関連テスト」の和集合を、手順(「作業のルール」)で
   求めている。`tests/spec_analysis.py`に、ソースファイルごとの「関連テスト」「関連設定(`load_yaml`の名前)」「関連ノートブック」を集計して
-  表示する機能(`python3.12 tests/spec_analysis.py --files uma_backend/uma_engine.py`のような引数)を足し、`tests/test_agents_spec.py`で
+  表示する機能(`python tests/spec_analysis.py --files uma_backend/uma_engine.py`のような引数)を足し、`tests/test_agents_spec.py`で
   検査する案。実装の手順は、利用者が`spec_analysis.py`・`test_agents_spec.py`と`tests/`全体をそろえて、別の作業として行う。
 - **PySCF版のノートブックへの対応**: ipywidgetsが8.x系に更新された場合に備えて、UMA版の「II-0」のセルと同様のセルを
   `ColabApp.ipynb`にも追加することを検討する。
@@ -549,7 +549,7 @@ GPU割り当てを消費しないよう、「ハードウェアアクセラレ�
 2. `README.md`冒頭の「現在のバージョン」を、`vX.Y.Z`に更新する(`tests/test_readme.py`が、`__version__`との一致、リンク、コードフェンス、
    記載ファイルの存在を検査する)。
 3. このファイル末尾の「仕様書」と「ディレクトリ構成」を見直し、追加・変更したファイルと仕様を反映する。
-4. テストが通ることを確認する(`python3.12 -m unittest discover -s tests -p "test_*.py"`)。
+4. テストが通ることを確認する(`python -m unittest discover -s tests -p "test_*.py"`)。
 5. Colab実機で動作を確認したあと、`main`上で`git tag -a vX.Y.Z -m "変更内容"`を作成して、pushする。
 
 ### lockファイルの運用(`main`ブランチだけでGit管理する)
@@ -663,7 +663,7 @@ GPU割り当てを消費しないよう、「ハードウェアアクセラレ�
 - **テストの`ResourceWarning: unclosed file`**: PySCFの`SCF`オブジェクトは、作るたびに、チェックポイント用の一時ファイルを開く。
   オブジェクトが循環参照のまま解放されると、PySCF側で閉じられず、テストの終了時に警告が複数出る(このリポジトリの`open()`が原因ではない。
   `with`の外の`open()`がないことは、構文解析で確認した)。`tests/real_molecules.py`が、読み込み時に`pyscf.scf.hf.MUTE_CHKFILE = True`にして、
-  一時ファイルを作らないようにしている。新しい警告が出たら、`python3.12 -X dev -X tracemalloc=15 -W always -m unittest ...`で、ファイルを
+  一時ファイルを作らないようにしている。新しい警告が出たら、`python -X dev -X tracemalloc=15 -W always -m unittest ...`で、ファイルを
   開いた場所を調べる。
 - **PySCFの虚振動の表現**: `pyscf.hessian.thermo.harmonic_analysis`は、既定(`imaginary_freq=True`)では、虚振動を、実部が0の複素数
   (例: `0+2268j`)で返す。実部だけを取ると`0.0`になり、虚振動が検出されない(v0.2.2で、実物のPySCF 2.14.0で確認して直した)。
@@ -708,7 +708,7 @@ GPU割り当てを消費しないよう、「ハードウェアアクセラレ�
 
 呼出先・呼出元は、プロジェクト内のものだけを、テストを除いて書く。他のモジュールの項目は`gui.parts.ChargeInput`のようにパッケージ名からの名前で、同じモジュールの項目は短い名前で書く。名前の後ろの括弧は、呼出しの種類を表す(「定数」: 定数の参照、「コールバックとして登録」: 呼出しをイベントやコールバックに任せる登録、「例外の捕捉」: `except`での捕捉、「属性として参照」: プロパティの参照)。クラスの「呼出先」は、`__init__`の呼出先、「呼出元」は、そのクラスを生成する箇所である。モジュール内の項目は、ソースファイルの定義の順に並べる。
 
-「呼出先」「呼出元」「関連テスト」の行は、**手で書かず**、`python3.12 tests/spec_analysis.py --fix`が、ソースとテストの構文解析から更新する。`tests/test_agents_spec.py`が、これらの行が最新か、ソースの定義すべてに項目があるか(逆も同じ)を検査する(`AGENTS.md`がない`main`ブランチでは、スキップする)。構文解析では分からない呼出し(型の分からない変数の属性の参照など)は、`tests/spec_analysis.py`の`MANUAL_EDGES`に足す。関連テストは、テストに、その名前があり、かつ、(名前がプロジェクト全体で1つだけ、またはテストがそのモジュールをimportしている)ときに挙げる(メソッド・プロパティは、モジュールのimportと、クラス名・メソッド名の両方が必要)。関数・クラス・メソッド・公開定数を追加・変更・削除したときは、項目の文章(引数・戻り値・目的など)を手で直してから、`--fix`を実行する。
+「呼出先」「呼出元」「関連テスト」の行は、**手で書かず**、`python tests/spec_analysis.py --fix`が、ソースとテストの構文解析から更新する。`tests/test_agents_spec.py`が、これらの行が最新か、ソースの定義すべてに項目があるか(逆も同じ)を検査する(`AGENTS.md`がない`main`ブランチでは、スキップする)。構文解析では分からない呼出し(型の分からない変数の属性の参照など)は、`tests/spec_analysis.py`の`MANUAL_EDGES`に足す。関連テストは、テストに、その名前があり、かつ、(名前がプロジェクト全体で1つだけ、またはテストがそのモジュールをimportしている)ときに挙げる(メソッド・プロパティは、モジュールのimportと、クラス名・メソッド名の両方が必要)。関数・クラス・メソッド・公開定数を追加・変更・削除したときは、項目の文章(引数・戻り値・目的など)を手で直してから、`--fix`を実行する。
 
 - `ColabApp.ipynb`
   - 目的: PySCF 版の Colab 実行入口。GitHub からのブランチ／タグ選択取得、実行環境の版の確認、依存関係と任意 GPU4PySCF の導入、lock ファイルの生成、サンプル構造の作成、`gui.pyscf_screen.build_app()` の表示を順に行う。目的はブラウザだけで PySCF 計算を実行可能にすること。すべてのコードセルは、メタデータ `cellView: form` と先頭行の `#@title 題名` により、既定でコードを折りたたんで題名だけを表示する（ColabReaction と同じ方式。クリックすればコードを開ける）
@@ -3195,7 +3195,7 @@ YAML に選択肢と既定値を置き、既存パイプライン内の手法・
 
 ### tests
 
-テストは `python3.12 -m unittest discover -s tests -p "test_*.py"` で実行する(「ローカルの開発環境」を参照)。PySCF・ASE・py3Dmol・geomeTRIC・ipywidgets・torch・fairchem は、入っていれば実物を使い(`real_molecules.py`)、入っていなければ、そのテストだけをスキップする。実際のモデルの読み込み・推論(Hugging Face のトークンが必要)・GPU は、フェイクの環境・差し替えで境界だけを検証する。以下は各テストモジュールが検証するプロジェクト内の関数・クラス・ファイルの完全一覧である。
+テストは `python -m unittest discover -s tests -p "test_*.py"` で実行する(「ローカルの開発環境」を参照)。PySCF・ASE・py3Dmol・geomeTRIC・ipywidgets・torch・fairchem は、入っていれば実物を使い(`real_molecules.py`)、入っていなければ、そのテストだけをスキップする。実際のモデルの読み込み・推論(Hugging Face のトークンが必要)・GPU は、フェイクの環境・差し替えで境界だけを検証する。以下は各テストモジュールが検証するプロジェクト内の関数・クラス・ファイルの完全一覧である。
 
 - `fake_gui_env.py`
 
@@ -3207,7 +3207,7 @@ YAML に選択肢と既定値を置き、既存パイプライン内の手法・
 
 - `test_agents_spec.py`
 
-	対象: `AGENTS.md`の仕様書(`tests/spec_analysis.py`の解析と突き合わせる)。ソースの定義すべてに仕様書の項目があること(逆も同じ)、「呼出先」「呼出元」「関連テスト」の行が最新であること(古ければ`python3.12 tests/spec_analysis.py --fix`で更新する)、`tests/`のテストファイルすべてに、この節の項目があること(逆も同じ)を検査する。`AGENTS.md`がない`main`ブランチでは、スキップする。
+	対象: `AGENTS.md`の仕様書(`tests/spec_analysis.py`の解析と突き合わせる)。ソースの定義すべてに仕様書の項目があること(逆も同じ)、「呼出先」「呼出元」「関連テスト」の行が最新であること(古ければ`python tests/spec_analysis.py --fix`で更新する)、`tests/`のテストファイルすべてに、この節の項目があること(逆も同じ)を検査する。`AGENTS.md`がない`main`ブランチでは、スキップする。
 
 - `test_analysis_pyscf.py`
 

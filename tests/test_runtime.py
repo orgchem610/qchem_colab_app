@@ -115,9 +115,9 @@ class TestEnvironmentReport(unittest.TestCase):
         self.assertNotIn("⚠", report)
 
     def test_differences_are_warned(self):
-        report = runtime.environment_report({**self.expected, "python": "3.13.18", "torch": None})
+        report = runtime.environment_report({**self.expected, "python": "9.99.0", "torch": None})
         self.assertIn("ランタイムが更新された可能性があります", report)
-        self.assertIn(f"Python: 確認済み {self.expected['python']} / 現在 3.13.18", report)
+        self.assertIn(f"Python: 確認済み {self.expected['python']} / 現在 9.99.0", report)
         self.assertIn("現在 (なし)", report)
         self.assertNotIn("numpy: 確認済み", report)
 
