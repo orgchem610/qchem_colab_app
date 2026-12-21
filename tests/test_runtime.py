@@ -122,5 +122,37 @@ class TestEnvironmentReport(unittest.TestCase):
         self.assertNotIn("numpy: 確認済み", report)
 
 
+class TestChooseRequirementsFile(unittest.TestCase):
+    def setUp(self):
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        self.lock = os.path.join(directory.name, "lock.txt")
+        self.plain = os.path.join(directory.name, "plain.txt")
+        with open(self.lock, "w", encoding="utf-8") as f:
+            f.write("ase==3.30.0\n")
+        self.expected = dict(runtime.load_yaml("colab_runtime.yaml")["expected_environment"])
+
+    def test_the_lock_file_is_used_in_the_recorded_environment(self):
+        path, reason = runtime.choose_requirements_file(self.lock, self.plain, self.expected)
+        self.assertEqual(path, self.lock)
+        self.assertIn("lockファイルでインストールします", reason)
+
+    def test_any_different_version_selects_the_plain_requirements(self):
+        for key in self.expected:
+            path, reason = runtime.choose_requirements_file(self.lock, self.plain, {**self.expected, key: "0.0"})
+            self.assertEqual(path, self.plain, key)
+            self.assertIn("lockファイルを使わず", reason)
+
+    def test_the_plain_requirements_are_used_without_a_lock_file(self):
+        os.remove(self.lock)
+        path, reason = runtime.choose_requirements_file(self.lock, self.plain, self.expected)
+        self.assertEqual(path, self.plain)
+        self.assertIn("lockファイルがない", reason)
+
+    def test_the_current_environment_is_checked_when_not_given(self):
+        with mock.patch.object(runtime, "current_environment", return_value=self.expected):
+            self.assertEqual(runtime.choose_requirements_file(self.lock, self.plain)[0], self.lock)
+
+
 if __name__ == "__main__":
     unittest.main()

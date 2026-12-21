@@ -12,10 +12,12 @@ common_backend.runtime
     - UMA版は、推論がtorchで動くため、torchがCUDAを使えるかを見る torch_cuda_available() を使う
       (uma_backend/uma_pipeline.py)。
     - environment_report()   : 現在の版を、動作を確認した版の記録(config/colab_runtime.yaml)と比べた文章
+    - choose_requirements_file() : 現在の版が記録と同じ場合だけ、lockファイルを選ぶ
 torchは、関数の中でimportする。入っていない環境でも、このモジュール自体は読み込める。
 """
 
 import importlib.metadata
+import os
 import platform
 import subprocess
 
@@ -76,6 +78,28 @@ def current_environment(os_release_path="/etc/os-release"):
     }
 
 
+def _environment_differences(expected, current):
+    """記録と違う項目の (キー, 表示名) の一覧。"""
+    return [(key, label) for key, label in _ENVIRONMENT_LABELS
+            if key in expected and current.get(key) != expected[key]]
+
+
+def choose_requirements_file(lock_path, plain_path, current=None):
+    """インストールに使うファイルと、選んだ理由を返す。
+
+    lockファイルは、記録(config/colab_runtime.yaml)の環境で作ったもののため、現在の環境が記録と同じ場合だけ使う。
+    """
+    if not os.path.exists(lock_path):
+        return plain_path, "lockファイルがないため、requirementsの指定でインストールします。"
+    if current is None:
+        current = current_environment()
+    differences = _environment_differences(load_yaml("colab_runtime.yaml")["expected_environment"], current)
+    if differences:
+        names = "・".join(label for _, label in differences)
+        return plain_path, f"確認済みの環境と {names} の版が違うため、lockファイルを使わず、requirementsの指定でインストールします。"
+    return lock_path, "確認済みの環境と同じため、lockファイルでインストールします。"
+
+
 def environment_report(current=None):
     """現在の環境と、動作を確認した環境の記録を比べた、画面表示用の文章を返す。"""
     record = load_yaml("colab_runtime.yaml")
@@ -86,8 +110,7 @@ def environment_report(current=None):
     lines = [f"{label:<6} : {current.get(key) or missing}" for key, label in _ENVIRONMENT_LABELS]
     differences = [
         f"  - {label}: 確認済み {expected[key]} / 現在 {current.get(key) or missing}"
-        for key, label in _ENVIRONMENT_LABELS
-        if key in expected and current.get(key) != expected[key]
+        for key, label in _environment_differences(expected, current)
     ]
     verified = f"ランタイム {runtime['label']}、{runtime['verified_on']}確認"
     if not differences:
