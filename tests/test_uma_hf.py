@@ -8,6 +8,7 @@ Hugging Faceからの実際の取得は、Colab上での実機確認が必要。
 
 import os
 import sys
+import types
 import unittest
 from unittest import mock
 
@@ -101,6 +102,57 @@ class TestLoginFromEnvironment(unittest.TestCase):
         with mock.patch.dict(os.environ, {"HF_TOKEN": token}):
             message = uma_hf.explain_hf_error(GatedRepoError("gated"))
         self.assertNotIn(token, message)
+
+
+def _fake_hub(**functions):
+    hub = types.ModuleType("huggingface_hub")
+    for name, function in functions.items():
+        setattr(hub, name, function)
+    return mock.patch.dict(sys.modules, {"huggingface_hub": hub})
+
+
+@mock.patch.dict(os.environ, {})
+class TestHubCalls(unittest.TestCase):
+    def test_login_passes_the_token_without_saving_it_to_git(self):
+        login = mock.Mock()
+        with _fake_hub(login=login):
+            uma_hf.login_with_token("  hf_dummy ")
+        login.assert_called_once_with(token="hf_dummy", add_to_git_credential=False)
+        self.assertEqual(os.environ["HF_TOKEN"], "hf_dummy")
+
+    def test_login_of_a_version_without_the_git_option_is_retried(self):
+        login = mock.Mock(side_effect=[TypeError(), None])
+        with _fake_hub(login=login):
+            uma_hf.login_with_token("hf_dummy")
+        self.assertEqual(login.call_args, mock.call(token="hf_dummy"))
+
+    def test_missing_library_is_reported(self):
+        with mock.patch.dict(sys.modules, {"huggingface_hub": None}):
+            for call in (lambda: uma_hf.login_with_token("hf_dummy"), uma_hf.check_model_access):
+                os.environ["HF_TOKEN"] = "hf_dummy"
+                with self.assertRaisesRegex(uma_hf.UmaSetupError, "huggingface_hub"):
+                    call()
+
+    def test_access_check_returns_the_downloaded_license_path(self):
+        os.environ["HF_TOKEN"] = "hf_dummy"
+        download = mock.Mock(return_value="/cache/LICENSE")
+        with _fake_hub(hf_hub_download=download):
+            self.assertEqual(uma_hf.check_model_access(), "/cache/LICENSE")
+        download.assert_called_once_with(repo_id="facebook/UMA", filename="LICENSE")
+
+    def test_access_check_explains_a_refused_download(self):
+        os.environ["HF_TOKEN"] = "hf_dummy"
+        with _fake_hub(hf_hub_download=mock.Mock(side_effect=GatedRepoError("gated"))):
+            with self.assertRaisesRegex(uma_hf.UmaSetupError, "利用条件に同意"):
+                uma_hf.check_model_access()
+
+    def test_a_saved_login_counts_as_a_token(self):
+        os.environ.pop("HF_TOKEN", None)
+        for saved, expected in (("hf_saved", True), (None, False)):
+            with _fake_hub(get_token=lambda: saved):
+                self.assertEqual(uma_hf.has_hf_token(), expected)
+        with _fake_hub():
+            self.assertFalse(uma_hf.has_hf_token())
 
 
 if __name__ == "__main__":

@@ -16,6 +16,8 @@ import os
 import sys
 import tempfile
 import unittest
+import importlib.util
+from unittest import mock
 
 sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..")))
 
@@ -136,10 +138,7 @@ class TestChargeAndMultiplicity(unittest.TestCase):
 
 
 class TestReadStructureDispatch(unittest.TestCase):
-    """read_structure()の拡張子による振り分けロジックのテスト。
-    .com/.gjf/.pdbの実際の読み込み(ASEが必要)はこの開発環境では
-    検証できないため対象外(Google Colab上での実機確認が必要)。
-    """
+    """read_structure()の拡張子による振り分けロジックのテスト。"""
 
     def test_xyz_extension_uses_builtin_parser(self):
         xyz = "1\ncomment\nHe 0.0 0.0 0.0\n"
@@ -160,6 +159,44 @@ class TestReadStructureDispatch(unittest.TestCase):
     def test_totally_unknown_extension_raises(self):
         with self.assertRaises(io_reader.StructureError):
             io_reader.read_structure("dummy.docx")
+
+
+def _write_tmp(content, suffix):
+    handle = tempfile.NamedTemporaryFile("w", suffix=suffix, delete=False, encoding="utf-8")
+    with handle:
+        handle.write(content)
+    return handle.name
+
+
+class TestReadXyzErrors(unittest.TestCase):
+    def test_too_few_columns_and_non_numeric_coordinates_are_rejected(self):
+        for line in ("H 0.0 0.0", "H 0.0 zero 0.0"):
+            with self.assertRaisesRegex(io_reader.StructureError, "3行目"):
+                io_reader.read_structure(_write_tmp(f"1\nc\n{line}\n", ".xyz"))
+
+
+@unittest.skipUnless(importlib.util.find_spec("ase"), "ASEがないためスキップ")
+class TestReadWithAse(unittest.TestCase):
+    GAUSSIAN = "#p hf/3-21g\n\nwater\n\n0 1\nO 0.0 0.0 0.0\nH 0.96 0.0 0.0\nH -0.24 0.93 0.0\n\n"
+    PDB = ("HETATM    1  O   HOH A   1       0.000   0.000   0.000  1.00  0.00           O\n"
+           "HETATM    2  H1  HOH A   1       0.960   0.000   0.000  1.00  0.00           H\n"
+           "HETATM    3  H2  HOH A   1      -0.240   0.930   0.000  1.00  0.00           H\n"
+           "END\n")
+
+    def test_gaussian_input_and_pdb_files_are_read(self):
+        for suffix, text in ((".com", self.GAUSSIAN), (".gjf", self.GAUSSIAN), (".pdb", self.PDB)):
+            structure = io_reader.read_structure(_write_tmp(text, suffix))
+            self.assertEqual(structure.symbols, ["O", "H", "H"], suffix)
+            self.assertAlmostEqual(structure.coords[1][0], 0.96, places=3)
+
+    def test_unreadable_content_is_reported(self):
+        with self.assertRaisesRegex(io_reader.StructureError, "読み込めませんでした"):
+            io_reader.read_structure(_write_tmp("not a structure", ".com"))
+
+    def test_missing_ase_is_reported(self):
+        with mock.patch.dict(sys.modules, {"ase.io": None}):
+            with self.assertRaisesRegex(io_reader.StructureError, "ASE"):
+                io_reader.read_structure(_write_tmp(self.PDB, ".pdb"))
 
 
 if __name__ == "__main__":

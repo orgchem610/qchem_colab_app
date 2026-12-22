@@ -2,48 +2,38 @@
 tests/test_uma_screen.py
 ------------------------
 gui.uma_screen(UMA版の画面)の単体テスト。
-実物の ipywidgets で画面を組み立て、水のxyzファイルを設定して実行ボタンを押し、
-構造最適化の収束の有無による完了時の表示を確認する。計算の流れ(uma_pipeline.run_calculation)は
+実物の ipywidgets で画面を組み立て、完了時の表示(構造最適化の収束の有無)、エラーの表示、
+構造ビルダーからの構造の受け取りを確認する。計算の流れ(uma_pipeline.run_calculation)は
 差し替えるため、UMAのモデルは使わない。必要なライブラリが入っていない環境では、スキップする。
 """
 
-import contextlib
-import datetime
-import importlib.util
-import io
 import os
 import sys
-import tempfile
 import unittest
 from types import SimpleNamespace
 from unittest import mock
 
 sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..")))
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
-HAS_GUI = all(importlib.util.find_spec(name) for name in ("ipywidgets", "py3Dmol", "IPython"))
-WATER_XYZ = b"3\nwater\nO 0.0 0.0 0.0\nH 0.96 0.0 0.0\nH -0.24 0.93 0.0\n"
+import screen_harness as harness  # noqa: E402
 
-
-def _walk(widget):
-    yield widget
-    for child in getattr(widget, "children", ()):
-        yield from _walk(child)
+SKIP = "ipywidgets・py3Dmol・IPythonのいずれかがないためスキップ"
 
 
-@unittest.skipUnless(HAS_GUI, "ipywidgets・py3Dmol・IPythonのいずれかがないためスキップ")
-class TestCompletionMessage(unittest.TestCase):
-    def run_screen(self, converged):
-        import ipywidgets as widgets
+class _Base(harness.ScreenTestCase):
+    def open_app(self):
         from qchem_colab_app.gui import uma_screen
+        self.screen = uma_screen
+        self.open_screen(uma_screen)
+
+    def fake_result(self, converged):
         from qchem_colab_app.uma_backend import uma_optimize
 
-        out_dir = tempfile.TemporaryDirectory()
-        self.addCleanup(out_dir.cleanup)
-        paths = [os.path.join(out_dir.name, name) for name in ("final.xyz", "traj.xyz", "log.txt")]
+        paths = [os.path.join(self.out_dir, name) for name in ("final.xyz", "traj.xyz", "log.txt")]
         for path in paths:
             with open(path, "w", encoding="utf-8") as f:
                 f.write("x\n")
-
         opt_result = uma_optimize.OptimizationResult()
         opt_result.symbols = ["O", "H", "H"]
         coords = [[0.0, 0.0, 0.0], [0.96, 0.0, 0.0], [-0.24, 0.93, 0.0]]
@@ -51,30 +41,58 @@ class TestCompletionMessage(unittest.TestCase):
         opt_result.energies = [-76.0, -76.1]
         opt_result.fmax_history = [0.5, 0.005 if converged else 0.2]
         opt_result.converged = converged
-        result = SimpleNamespace(
+        return SimpleNamespace(
             opt_result=opt_result, freq_result=None, final_symbols=opt_result.symbols, final_coords=coords,
             final_xyz_path=paths[0], traj_xyz_path=paths[1], log_path=paths[2])
 
-        buffer = io.StringIO()
-        with mock.patch.object(uma_screen.uma_pipeline, "run_calculation", return_value=result), \
-                mock.patch.object(tempfile, "tempdir", out_dir.name), \
-                contextlib.redirect_stdout(buffer):
-            nodes = list(_walk(uma_screen.build_app()))
-            upload = [n for n in nodes if isinstance(n, widgets.FileUpload)][-1]
-            upload.value = ({"name": "water.xyz", "type": "", "size": len(WATER_XYZ),
-                             "content": memoryview(WATER_XYZ), "last_modified": datetime.datetime.now()},)
-            next(n for n in nodes if isinstance(n, widgets.Button) and n.description == "計算を実行する").click()
-        return buffer.getvalue()
+    def run_with(self, **behavior):
+        with mock.patch.object(self.screen.uma_pipeline, "run_calculation", **behavior) as run:
+            output = self.click()
+        return output, run
+
+
+@unittest.skipUnless(harness.HAS_GUI, SKIP)
+class TestCompletionMessage(_Base):
+    def run_water(self, converged):
+        self.open_app()
+        self.upload()
+        return self.run_with(return_value=self.fake_result(converged))[0]
 
     def test_converged_calculation_is_reported_as_completed(self):
-        output = self.run_screen(converged=True)
+        output = self.run_water(converged=True)
         self.assertIn("計算が完了しました", output)
         self.assertNotIn("構造最適化が収束していません", output)
 
     def test_unconverged_calculation_is_not_reported_as_completed(self):
-        output = self.run_screen(converged=False)
+        output = self.run_water(converged=False)
         self.assertIn("計算は終了しましたが、構造最適化が収束していません", output)
         self.assertNotIn("計算が完了しました", output)
+
+
+@unittest.skipUnless(harness.HAS_GUI, SKIP)
+class TestErrorsAndInput(_Base):
+    def test_running_without_a_file_is_an_input_error(self):
+        self.open_app()
+        self.assertIn("入力内容にエラーがあります", self.click())
+
+    def test_each_kind_of_failure_has_its_own_heading(self):
+        self.open_app()
+        self.upload()
+        for error, heading in ((ValueError("v"), "入力内容にエラーがあります"),
+                               (self.screen.uma_hf.UmaSetupError("u"), "UMAを使うための準備"),
+                               (ImportError("i"), "必要なライブラリを読み込めませんでした"),
+                               (RuntimeError("r"), "❌ 計算エラー"),
+                               (KeyError("k"), "予期しないエラー")):
+            with mock.patch.object(self.screen.traceback, "print_exc"):
+                self.assertIn(heading, self.run_with(side_effect=error)[0])
+            self.assertFalse(self.button(harness.RUN_BUTTON).disabled)
+
+    def test_structure_charge_and_multiplicity_of_the_builder_are_used(self):
+        self.open_app()
+        self.apply_built(b"2\nOH\nO 0 0 0\nH 0.97 0 0\n", "built.xyz", -1, 1)
+        _, run = self.run_with(side_effect=RuntimeError("x"))
+        structure, settings, _ = run.call_args.args
+        self.assertEqual((structure.symbols, settings.charge, settings.multiplicity), (["O", "H"], -1, 1))
 
 
 if __name__ == "__main__":
