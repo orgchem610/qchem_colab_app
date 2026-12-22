@@ -27,7 +27,7 @@ UMAの学習済みモデル(facebook/UMA)は、Hugging Face上で利用条件へ
 Colabのシークレットで受け取り、環境変数 HF_TOKEN(Hugging Face公式の標準の受け渡し方法)
 にだけ設定する。このモジュールは、トークンの入力方法を知らず、環境変数 HF_TOKEN だけを
 見る(login_from_environment)。そのため、入力セルの作りを変えても、このモジュールや
-gui/uma_calc.py を変更する必要がない。GUIの入力欄(ipywidgets)でトークンを受け取る方式は、
+gui/uma_screen.py を変更する必要がない。GUIの入力欄(ipywidgets)でトークンを受け取る方式は、
 入力値がウィジェットの状態として保持され、保存されるノートブックに残りうるため採用しない。
 """
 

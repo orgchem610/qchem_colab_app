@@ -1,7 +1,7 @@
 """
 gui.inputs
 ----------------
-GUI(gui/pyscf_calc.py / gui/uma_calc.py)の「入力」まわりの、画面部品(ipywidgets)に依存しない関数群。
+GUI(gui/pyscf_screen.py / gui/uma_screen.py)の「入力」まわりの、画面部品(ipywidgets)に依存しない関数群。
 ipywidgetsがなくても単体テストできるよう、画面部品(gui/parts.py)から分けてある。
 
     - extract_uploaded_file    : アップロード(またはドロップ)された構造ファイルの取り出し

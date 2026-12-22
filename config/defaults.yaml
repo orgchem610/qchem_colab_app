@@ -28,6 +28,3 @@ frequency:
 
 validation:
   min_interatomic_distance_angstrom: 0.4  # これより近い原子対があればアップロード時にエラー
-
-gpu:
-  try_gpu4pyscf: true     # Trueの場合、GPU4PySCFの利用を試み、失敗したら自動でCPUにフォールバック

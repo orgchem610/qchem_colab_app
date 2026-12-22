@@ -15,7 +15,7 @@ import os
 import tempfile
 
 import ipywidgets as widgets
-from IPython.display import display, clear_output, JSON
+from IPython.display import clear_output, JSON
 
 from qchem_colab_app.builder_backend import molecule, session
 from qchem_colab_app.common_backend import (config_loader, elements, gamess_input, io_reader,

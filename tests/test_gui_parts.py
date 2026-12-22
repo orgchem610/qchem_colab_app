@@ -1,7 +1,7 @@
 """
 tests/test_gui_parts.py
 -----------------------
-qchem_colab_app/gui/parts.py(PySCF版 gui/pyscf_calc.py とUMA版 gui/uma_calc.py で共通の画面部品)の単体テスト。
+qchem_colab_app/gui/parts.py(PySCF版 gui/pyscf_screen.py とUMA版 gui/uma_screen.py で共通の画面部品)の単体テスト。
 電荷の入力部品(ChargeInput)も、ここで確認する。
 
 ipywidgets・Google Colab・py3Dmolの代わりに、tests/fake_gui_env.py の簡易な代用品を使う。

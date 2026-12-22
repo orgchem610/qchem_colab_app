@@ -9,15 +9,10 @@ PySCF の geomeTRIC 連携(pyscf.geomopt.geometric_solver)を用いた構造最�
 広く使われている実装方式であるため。「振動数計算までの合計時間の計測」を
 実運用に近い条件で行うという目的にも合致する。
 
-【実装上の注意】(初回実行時に確認していただきたい点)
-pyscf.geomopt.geometric_solver.kernel() の callback に渡される辞書(envs)の
-キー名は、PySCFのバージョンによって細部が異なる可能性がある。
-本開発環境ではネットワーク制限のためPySCFを実際にインストールして
-動作確認することができなかったため、_make_callback() は複数の候補キー名を
-試す作りにしてあるが、実際のColab環境で最初に実行した際、
-「最適化ステップ数」に対して「記録されたエネルギー履歴の数」が
-明らかに少ない(例:1点しかない)場合は、このファイルの _make_callback()
-内のキー名(envs.get(...)の引数)を調整する必要がある可能性が高い。
+【実装上の注意】
+geometric_solver.kernel() の callback に渡される辞書(envs)のキー名は、PySCFの版によって
+異なる可能性があるため、_make_callback() は複数の候補を試す。記録されたエネルギーの点数が
+最適化ステップ数より明らかに少ない場合は、_make_callback() のキー名を確認する。
 """
 
 import time

@@ -80,8 +80,7 @@ def run_calculation(structure, settings, defaults, log=print):
     if engine.contains_transition_metal(structure):
         raise io_reader.StructureError(
             "アップロードされた構造に遷移金属元素が含まれています。\n"
-            "現在のプロトタイプ(HF/3-21G)は主要な典型元素(H〜Ar程度)"
-            "のみに対応しており、遷移金属の計算にはまだ対応していません。\n"
+            "現在のPySCF版は、遷移金属の計算に対応していません。\n"
             "今後のバージョンでECP付き基底関数(LANL2DZ等)を追加予定です。"
         )
 

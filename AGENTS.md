@@ -236,6 +236,7 @@ qchem_colab_app/
     ├── test_pipeline.py              # PySCF版の計算の流れ(engine等を代用の関数に差し替えて確認)
     ├── test_pyscf_screen.py         # PySCF版の画面の完了時の表示(実物のipywidgets・PySCF・geomeTRIC)
     ├── test_pyscf_notebook.py       # PySCF版ノートブックのGPU4PySCF導入セル(コマンドを差し替えて実行)
+    ├── test_uma_screen.py           # UMA版の画面の完了時の表示(実物のipywidgets・計算は差し替え)
     ├── test_writer_xyz.py            # xyz出力・最適化の標準出力2ファイル
     ├── test_colab_widgets.py       # ドロップ領域(JavaScriptを含むHTMLの生成)・識別子の安全確認
     ├── test_energy.py                 # エネルギーの単位換算・相対エネルギー(common_backend)
@@ -2161,14 +2162,6 @@ GPU割り当てを消費しないよう、「ハードウェアアクセラレ�
     - 呼出元: `build_drop_zone_html`（定数）、`parse_dropped_payload`（定数）
     - 関連テスト: `tests/test_colab_widgets.py`
 
-  - `is_colab() -> bool`
-    - 引数: なし
-    - 戻り値: Colab 実行時は `True`
-    - 目的: Colab 専用 UI の表示可否を判定する
-    - 呼出先: なし
-    - 呼出元: なし
-    - 関連テスト: なし
-
   - `register_callback(func, prefix: str = "qchem_cb") -> str | None`
     - 引数: JavaScript から呼ばれる関数、登録名接頭辞
     - 戻り値: Colab では一意なコールバック名、それ以外は `None`
@@ -2645,11 +2638,11 @@ GPU割り当てを消費しないよう、「ハードウェアアクセラレ�
   - `build_app() -> ipywidgets.VBox`
     - 引数: なし
     - 戻り値: 完成した UMA GUI
-    - 目的: 実行ボタンで `uma_backend.uma_pipeline.run_calculation` を呼び、結果を可視化・ダウンロードへ接続する。実行ボタンは、計算中は無効化して二重実行を防ぐ。計算の開始時に、前回の結果の表示（グラフ・振動アニメーション・ダウンロード）をすべて消す
+    - 目的: 実行ボタンで `uma_backend.uma_pipeline.run_calculation` を呼び、結果を可視化・ダウンロードへ接続する。実行ボタンは、計算中は無効化して二重実行を防ぐ。計算の開始時に、前回の結果の表示（グラフ・振動アニメーション・ダウンロード）をすべて消す。構造最適化が未収束の場合は、完了の表示の代わりに警告を表示する（結果の表示とダウンロードは行う）
     - 技術選定: トークンは GUI で保持せず環境変数だけから読むため、ノートブック保存時の漏えいを避ける
     - 呼出先: `common_backend.config_loader.load_yaml`、`common_backend.version.__version__`（定数）、`gui.parts.ChargeInput`、`gui.parts.MultiplicityInput`、`gui.builder_screen.ConditionSync`、`gui.builder_screen.StructurePreview`、`gui.parts.StructureFileInput`、`gui.builder_screen.ConditionSync.on_input_file`（コールバックとして登録）、`gui.builder_screen.StructurePreview.render_structure`（コールバックとして登録）、`gui.parts.StructureFileInput.set_file`、`gui.builder_screen.ConditionSync.apply_built`、`gui.builder_screen.BuilderPanel`、`gui.parts.dropdown_from_list`、`gui.parts.EnergyStructureViewer`、`gui.builder_screen.StructurePreview.render`（コールバックとして登録）、`gui.parts.VibrationViewer`、`gui.parts.DownloadPanel`、`gui.parts.EnergyStructureViewer.reset`、`gui.parts.VibrationViewer.reset`、`gui.parts.DownloadPanel.reset`、`gui.parts.ChargeInput.value`（属性として参照）、`gui.parts.MultiplicityInput.value`（属性として参照）、`gui.parts.StructureFileInput.read`、`gui.inputs.load_uploaded_structure`、`uma_backend.uma_pipeline.CalculationSettings`、`uma_backend.uma_pipeline.run_calculation`、`gui.parts.EnergyStructureViewer.show`、`gui.parts.VibrationViewer.setup`、`gui.parts.DownloadPanel.show`、`gui.outputs.xyz_download_items`、`gui.outputs.default_download_stem`、`common_backend.io_reader.StructureError`（例外の捕捉）、`uma_backend.uma_hf.UmaSetupError`（例外の捕捉）
     - 呼出元: `ColabApp_UMA.ipynb`
-    - 関連テスト: なし
+    - 関連テスト: `tests/test_uma_screen.py`
 
 ### pyscf_backend
 
@@ -3009,7 +3002,7 @@ FAIR-Chem/UMA を計算エンジンとする機械学習ポテンシャル用パ
     - 目的: UMA 版の構造最適化の結果。共通の親クラスに、eV のエネルギー・最大力の履歴・最適化の条件を足す。`final_fmax` プロパティは最終最大力 [eV/Å] を返す
     - 呼出先: なし
     - 呼出元: `run_geometry_optimization`
-    - 関連テスト: `tests/test_optimization.py`、`tests/test_uma_notice_report.py`、`tests/test_uma_pipeline.py`
+    - 関連テスト: `tests/test_optimization.py`、`tests/test_uma_notice_report.py`、`tests/test_uma_pipeline.py`、`tests/test_uma_screen.py`
     - `final_fmax`（プロパティ）
       - 戻り値: 最後のステップの力の最大値 [eV/Å]（履歴がなければ `None`）
       - 目的: 収束の判定と、ログ・画面の表示に使う
@@ -3161,7 +3154,7 @@ FAIR-Chem/UMA を計算エンジンとする機械学習ポテンシャル用パ
   - `run_calculation(structure, settings: CalculationSettings, defaults: dict, log = print) -> CalculationResult`
     - 引数: 読込みと入力検証が済んだ構造、計算条件、`config/uma_defaults.yaml` の辞書、ログ出力関数
     - 戻り値: 計算結果
-    - 目的: 上記の流れを最初から最後まで実行し、進捗（最適化の各ステップ、Hessian 計算の進み具合）・注意（CPU での低速、収束しなかった場合、原子数が多い場合）・所要時間を `log` へ出す
+    - 目的: 上記の流れを最初から最後まで実行し、進捗（最適化の各ステップ、Hessian 計算の進み具合）・注意（CPU での低速、収束しなかった場合、原子数が多い場合）・所要時間を `log` へ出す。未収束の場合は、xyz のコメントを「NOT CONVERGED structure」にする
     - 技術選定: 計算の流れを画面から分け、UMA・fairchem・Colab なしで、段階の呼出し順序と受渡しを単体テストできるようにする
     - 例外: トークン・アクセス権・ライブラリ未導入は `uma_hf.UmaSetupError`、ライブラリを読み込めない場合は `ImportError`、設定の誤りは `ValueError`
     - 呼出先: `uma_backend.uma_hf.check_model_access`、`common_backend.runtime.torch_cuda_available`、`uma_backend.uma_engine.describe_device`、`uma_backend.uma_engine.load_predictor`、`uma_backend.uma_engine.make_calculator`、`uma_backend.uma_engine.build_atoms`、`uma_backend.uma_optimize.run_geometry_optimization`、`uma_backend.uma_freq.run_frequency_analysis`、`common_backend.version.__version__`（定数）、`common_backend.writer_xyz.write_optimization_outputs`、`uma_backend.uma_report.build_log_text`、`CalculationResult`、`common_backend.vibration.FrequencyResult.n_imaginary`、`uma_backend.uma_optimize.OptimizationResult.final_fmax`
@@ -3196,11 +3189,11 @@ YAML に選択肢と既定値を置き、既存パイプライン内の手法・
 
 - `purposes.yaml`
 
-  PySCF GUI の計算目的と、最適化・振動数解析の可否を定義する。
+  PySCF GUI の計算目的の選択肢を定義する。`does_opt`・`allow_freq` は、2つ目の計算目的を追加するときのための項目で、現在のコードは読み込まない。
 
 - `defaults.yaml`
 
-  PySCF GUI、SCF、最適化、振動数（温度・圧力、振動数計算に時間がかかる旨を表示する原子数 `warn_natoms`）、入力検証、GPU の既定値を定義する。
+  PySCF GUI、SCF、最適化、振動数（温度・圧力、振動数計算に時間がかかる旨を表示する原子数 `warn_natoms`）、入力検証の既定値を定義する。
 
 - `uma_models.yaml`
 
@@ -3386,6 +3379,10 @@ Colab では、ファイル選択ボタンが画面に置かれていないこ�
 - `test_pyscf_notebook.py`
 
 	対象: `ColabApp.ipynb` の「2-b」セル。pip・nvidia-smi・GPU の動作確認のコマンドと導入済みパッケージの一覧を差し替えて実行し、CuPy が複数あるときに全て削除してから `cupy-cuda12x` を入れ直すこと、`cupy-cuda12x` だけのときは変更しないこと、GPU の動作確認に失敗したときに GPU4PySCF を削除することを検証する。実際の GPU での動作は Colab 実機で確認する。
+
+- `test_uma_screen.py`
+
+	対象: `gui.uma_screen.build_app`。実物の ipywidgets で画面を組み立て、`uma_backend.uma_pipeline.run_calculation` を差し替えて実行ボタンを押し、構造最適化の収束・未収束に応じた完了時の表示を検証する（UMA・ASE の計算は行わない）。必要なライブラリがない環境ではスキップする。
 
 - `test_plot_common.py`
 

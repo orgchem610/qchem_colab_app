@@ -1,7 +1,7 @@
 """
 qchem_colab_app.gui
 -------------------
-画面の層。ノートブックは、このパッケージの画面(pyscf_calc・uma_calc)を呼び出す。
+画面の層。ノートブックは、このパッケージの画面(pyscf_screen・uma_screen)を呼び出す。
 
     共通の画面部品(計算エンジンのパッケージをimportしない):
         parts.py          複合部品(構造ファイルの入力・エネルギーグラフと構造表示・振動・ダウンロード・電荷・スピン多重度)
@@ -11,9 +11,10 @@ qchem_colab_app.gui
         energy_plot.py    クリックできるエネルギー収束グラフ(SVG)
         plot_common.py    構造・振動アニメーションの3D表示(py3Dmol)
     各画面(計算エンジンのパッケージを呼び出す):
-        pyscf_calc.py     PySCF版の画面
-        uma_calc.py       UMA版の画面
-    (将来)builder.py      インプットファイル作成の画面
+        pyscf_screen.py   PySCF版の画面
+        uma_screen.py     UMA版の画面
+    計算の画面の中に置く画面:
+        builder_screen.py 構造ビルダー(分子の組み立て・inputファイルの作成)
 
 このファイルでは、何もimportしない(パッケージを読み込んだだけで、ipywidgetsが必要にならないようにするため)。
 """

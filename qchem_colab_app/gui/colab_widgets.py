@@ -8,7 +8,7 @@ Google Colab 上で「ブラウザ側(JavaScript)」と「Python側」をつな�
     1. ファイルのドラッグ&ドロップ領域
          build_drop_zone_html() / parse_dropped_payload()
     2. Colabのコールバック登録の薄いラッパー
-         register_callback() / is_colab()
+         register_callback()
     3. JavaScriptに埋め込む識別子の安全確認
          check_safe_id()
 
@@ -42,15 +42,6 @@ _SAFE_ID_PATTERN = re.compile(r"^[A-Za-z0-9_]+$")
 # -----------------------------------------------------------------------------
 # Colab連携の共通部品
 # -----------------------------------------------------------------------------
-
-def is_colab():
-    """Google Colab上で実行されているかどうか。"""
-    try:
-        import google.colab  # noqa: F401
-        return True
-    except ImportError:
-        return False
-
 
 def register_callback(func, prefix="qchem_cb"):
     """JavaScriptから呼べるPython関数としてfuncを登録し、その登録名を返す。
