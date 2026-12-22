@@ -102,17 +102,12 @@ def run_geometry_optimization(mol, functional_key: str, defaults: dict, try_gpu:
 
     t0 = time.perf_counter()
     try:
-        try:
-            # convergence_set は geomeTRIC 側の収束基準プリセット("GAU"など)。
-            # PySCFのバージョンによってはこのキーワード引数を受け付けない
-            # 場合があるため、まず渡してみて失敗したら外して再試行する。
-            converged, mol_final = kernel(
-                mf, maxsteps=opt_cfg["max_cycle"],
-                convergence_set=opt_cfg.get("convergence_set", "GAU"),
-                callback=callback,
-            )
-        except TypeError:
-            converged, mol_final = kernel(mf, maxsteps=opt_cfg["max_cycle"], callback=callback)
+        # convergence_set は geomeTRIC の収束基準のプリセット("GAU"など)
+        converged, mol_final = kernel(
+            mf, maxsteps=opt_cfg["max_cycle"],
+            convergence_set=opt_cfg.get("convergence_set", "GAU"),
+            callback=callback,
+        )
     except Exception as e:
         raise RuntimeError(
             "構造最適化の計算中にエラーが発生しました。\n"
@@ -120,6 +115,7 @@ def run_geometry_optimization(mol, functional_key: str, defaults: dict, try_gpu:
             "考えられる対策:\n"
             "  ・初期構造を見直す(明らかにおかしい結合長・結合角がないか)\n"
             "  ・電荷・スピン多重度の設定を見直す"
+            + ("\n  ・GPUに関するエラーの場合は、ランタイムのタイプをCPUに変更して実行する" if used_gpu else "")
         ) from e
     result.converged = bool(converged)
     result.elapsed_seconds = time.perf_counter() - t0

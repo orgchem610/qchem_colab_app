@@ -415,5 +415,16 @@ class TestRealUnconvergedOptimization(unittest.TestCase):
         self.assertIn("構造最適化が収束していません", "\n".join(logs))
 
 
+@unittest.skipUnless(rm.HAS_PYSCF and rm.HAS_GEOMETRIC, SKIP_NO_GEOMETRIC)
+class TestOptimizationFailure(unittest.TestCase):
+    def test_type_error_is_reported_without_running_the_optimization_again(self):
+        from pyscf.geomopt import geometric_solver
+        defaults = config_loader.load_yaml("defaults.yaml")
+        with mock.patch.object(geometric_solver, "kernel", side_effect=TypeError("wrong signature")) as kernel:
+            with self.assertRaisesRegex(RuntimeError, "wrong signature"):
+                optimize.run_geometry_optimization(_mole(3), "hf", defaults, try_gpu=False)
+        self.assertEqual(kernel.call_count, 1)
+
+
 if __name__ == "__main__":
     unittest.main()

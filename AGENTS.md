@@ -235,6 +235,7 @@ qchem_colab_app/
     ├── test_engine.py                # GPUランタイムの判定(PySCFなし)
     ├── test_pipeline.py              # PySCF版の計算の流れ(engine等を代用の関数に差し替えて確認)
     ├── test_pyscf_screen.py         # PySCF版の画面の完了時の表示(実物のipywidgets・PySCF・geomeTRIC)
+    ├── test_pyscf_notebook.py       # PySCF版ノートブックのGPU4PySCF導入セル(コマンドを差し替えて実行)
     ├── test_writer_xyz.py            # xyz出力・最適化の標準出力2ファイル
     ├── test_colab_widgets.py       # ドロップ領域(JavaScriptを含むHTMLの生成)・識別子の安全確認
     ├── test_energy.py                 # エネルギーの単位換算・相対エネルギー(common_backend)
@@ -693,8 +694,9 @@ GPU割り当てを消費しないよう、「ハードウェアアクセラレ�
   `pyscf.geomopt.geometric_solver`のソースと照らし合わせて調整する。
 - **GPU**: GPUを使うかどうかは、GPUランタイムかどうか(`common_backend.runtime.nvidia_gpu_detected`が、`nvidia-smi`が成功するかで判定する)で
   自動的に決める(GUIにチェックボックスは置かない)。UMA版は、torchがGPUを使えるか(`runtime.torch_cuda_available`)で決める。
-  GPU4PySCFのインストールに失敗する場合は、ColabのCUDAバージョンと`gpu4pyscf-cuda12x`・`gpu4pyscf-cuda11x`の対応を確認し、
-  `ColabApp.ipynb`のGPU4PySCFインストールセルのパッケージ名を読み替える。GPUが使えなくても、CPU実行として計算は継続する。
+  ColabのCUDAが13系でも`gpu4pyscf-cuda12x`を使う(`gpu4pyscf-cuda13x`は、T4で`no kernel image is available`になる報告がある)。
+  Colabには`cupy-cuda13x`が導入済みで、`cupy-cuda12x`と同じ`cupy/`フォルダに書き込むため、「2-b」のセルが全て削除してから
+  `cupy-cuda12x[ctk]`だけを入れ直す。動作確認の計算に失敗した場合はGPU4PySCFを削除し、CPUで計算する。
 - **最終構造のCPU再計算・振動数計算をCPUで行う理由**: GPU4PySCFの解析的Hessian・分子軌道(cubegen)・Mulliken電荷計算の対応状況は、
   主にDFT向けに整備されており、HFでの対応状況やGPU上のSCFオブジェクトをそのまま渡せるかが確認できていない。また、Hessian計算は
   メモリを多く使い、Colab無料枠のT4(VRAM約15GB)ではメモリ不足になりやすい。確実に動くCPU版に、一度変換する。
@@ -3375,11 +3377,15 @@ Colab では、ファイル選択ボタンが画面に置かれていないこ�
 
 - `test_pipeline.py`
 
-	対象: `pyscf_backend.pipeline.CalculationSettings`, `CalculationResult`, `run_calculation`。2 通りで検証する。(1) `engine`・`optimize`・`freq`・`writer_molden`・`runtime` の関数だけを差し替え、段階の呼出し順序と引数（再計算は常に CPU、最適化時の密度行列を初期値に渡す）、振動数計算の有無、GPU の自動判定と明示指定、原子数の注意の閾値、遷移金属の拒否（計算前）、段階の例外がそのまま送出されること、出力ファイルの名前と中身、ログの内容を検証する。分子は実物の `pyscf.gto.Mole`、SCF オブジェクトは計算していない実物の RHF、構造・最適化結果・振動数結果は、実物のクラス（`common_backend.io_reader.Structure`・`pyscf_backend.optimize.OptimizationResult`・`pyscf_backend.freq.FrequencyResult`）を使う。(2) 実際の計算（`TestRealCalculation`）: 少し歪めた水（HF/3-21G）の構造最適化・CPU での再計算・振動数計算・出力（xyz・トラジェクトリ・molden）を、PySCF と geomeTRIC で、差し替えずに実際に走らせる（約 3 秒）。収束した構造（O-H 約 0.967 Å、H-O-H 約 108°）、虚振動がないこと、ZPE、出力ファイルの中身、ログ（熱力学量を含む）を検証する。最大ステップ数を1にした実際の計算（`TestRealUnconvergedOptimization`）で、未収束の結果と警告も検証する。(1) では、未収束の警告と xyz のコメント、熱力学量のログも検証する。GPU4PySCF を使う計算は、Colab 実機で確認する。PySCF・geomeTRIC が入っていない環境では、このファイルのテストをスキップする（遷移金属の拒否など PySCF を使わない部分を含む。）。
+	対象: `pyscf_backend.pipeline.CalculationSettings`, `CalculationResult`, `run_calculation`。2 通りで検証する。(1) `engine`・`optimize`・`freq`・`writer_molden`・`runtime` の関数だけを差し替え、段階の呼出し順序と引数（再計算は常に CPU、最適化時の密度行列を初期値に渡す）、振動数計算の有無、GPU の自動判定と明示指定、原子数の注意の閾値、遷移金属の拒否（計算前）、段階の例外がそのまま送出されること、出力ファイルの名前と中身、ログの内容を検証する。分子は実物の `pyscf.gto.Mole`、SCF オブジェクトは計算していない実物の RHF、構造・最適化結果・振動数結果は、実物のクラス（`common_backend.io_reader.Structure`・`pyscf_backend.optimize.OptimizationResult`・`pyscf_backend.freq.FrequencyResult`）を使う。(2) 実際の計算（`TestRealCalculation`）: 少し歪めた水（HF/3-21G）の構造最適化・CPU での再計算・振動数計算・出力（xyz・トラジェクトリ・molden）を、PySCF と geomeTRIC で、差し替えずに実際に走らせる（約 3 秒）。収束した構造（O-H 約 0.967 Å、H-O-H 約 108°）、虚振動がないこと、ZPE、出力ファイルの中身、ログ（熱力学量を含む）を検証する。最大ステップ数を1にした実際の計算（`TestRealUnconvergedOptimization`）で、未収束の結果と警告も検証する。最適化の内部で `TypeError` が発生した場合に、再実行せず `RuntimeError` にすることも検証する（`TestOptimizationFailure`）。(1) では、未収束の警告と xyz のコメント、熱力学量のログも検証する。GPU4PySCF を使う計算は、Colab 実機で確認する。PySCF・geomeTRIC が入っていない環境では、このファイルのテストをスキップする（遷移金属の拒否など PySCF を使わない部分を含む。）。
 
 - `test_pyscf_screen.py`
 
 	対象: `gui.pyscf_screen.build_app`。実物の ipywidgets で画面を組み立て、水の xyz ファイルを設定して実行ボタンを押し、構造最適化の収束・未収束に応じた完了時の表示を検証する（PySCF・geomeTRIC の計算も実物）。必要なライブラリがない環境ではスキップする。
+
+- `test_pyscf_notebook.py`
+
+	対象: `ColabApp.ipynb` の「2-b」セル。pip・nvidia-smi・GPU の動作確認のコマンドと導入済みパッケージの一覧を差し替えて実行し、CuPy が複数あるときに全て削除してから `cupy-cuda12x` を入れ直すこと、`cupy-cuda12x` だけのときは変更しないこと、GPU の動作確認に失敗したときに GPU4PySCF を削除することを検証する。実際の GPU での動作は Colab 実機で確認する。
 
 - `test_plot_common.py`
 
