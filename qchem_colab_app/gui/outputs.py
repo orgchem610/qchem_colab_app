@@ -1,7 +1,7 @@
 """
 gui.outputs
 -----------------
-GUI(gui/pyscf_calc.py / gui/uma_calc.py)の「出力」(ダウンロード)まわりの、画面部品(ipywidgets)に依存しない関数群。
+GUI(gui/pyscf_screen.py / gui/uma_screen.py)の「出力」(ダウンロード)まわりの、画面部品(ipywidgets)に依存しない関数群。
 ipywidgetsがなくても単体テストできるよう、画面部品(gui/parts.py)から分けてある。
 
     - sanitize_filename_stem : ダウンロードするファイル名(拡張子なし)の整形

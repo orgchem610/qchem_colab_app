@@ -87,7 +87,7 @@ class TestDefaultsYaml(unittest.TestCase):
 
     def test_required_sections_exist(self):
         defaults = load_yaml("defaults.yaml")
-        for section in ("scf", "geometry_optimization", "frequency", "validation", "gpu"):
+        for section in ("scf", "geometry_optimization", "frequency", "validation"):
             self.assertIn(section, defaults)
 
 

@@ -25,7 +25,7 @@ importしない。tests/test_package_layering.py で検査している。)
     (8.xに更新すると、GUI部品が表示されず「コードスニペット」のパネルが開くだけになる)。
     このファイルは7.x・8.xのどちらでも動くように書いてあり、requirements-uma.txt では
     ipywidgetsの版を指定していない。8.xが入っている場合の対処は ColabApp_UMA.ipynb の
-    「II-0」のセルを参照。
+    「4.」のセルを参照。
 
 【PySCF版と共通の部品】
     画面部品(gui/): 構造ファイルの入力(ドラッグ&ドロップ)・エネルギーグラフ(点のクリック)・
@@ -169,7 +169,10 @@ def build_app():
                     do_frequency=bool(freq_checkbox.value), input_filename=uploaded_filename)
                 result = uma_pipeline.run_calculation(structure, settings, defaults)
 
-                print("\n計算が完了しました。下の「③ 可視化」「④ ダウンロード」をご確認ください。")
+                if result.opt_result.converged:
+                    print("\n計算が完了しました。下の「③ 可視化」「④ ダウンロード」をご確認ください。")
+                else:
+                    print("\n⚠️ 計算は終了しましたが、構造最適化が収束していません。上の[注意]をご確認ください。")
 
                 energy_viewer.show(result.opt_result)
                 vib_viewer.setup(result.freq_result, result.final_symbols, result.final_coords)

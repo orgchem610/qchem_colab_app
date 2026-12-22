@@ -299,6 +299,11 @@ class TestNotConverged(_Base):
         result = self.run_pipeline()
         self.assertTrue(os.path.exists(result.final_xyz_path))
 
+    def test_final_structure_comment_marks_the_structure_as_not_converged(self):
+        result = self.run_pipeline()
+        with open(result.final_xyz_path, encoding="utf-8") as f:
+            self.assertTrue(f.read().splitlines()[1].startswith("NOT CONVERGED structure"))
+
 
 class TestManyAtoms(_Base):
     n_atoms = 20
