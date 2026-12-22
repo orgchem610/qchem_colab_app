@@ -249,6 +249,9 @@ qchem_colab_app/
     ├── test_notebooks_structure.py    # 両ノートブックのセルの番号の並びと、取得セル・ウィジェット準備セルの位置
     ├── fake_gui_env.py                # test_gui_parts.py用の、ipywidgets・Colabの代用品
     ├── real_molecules.py                # 実物のライブラリの有無の判定と、小さな分子・SCFの結果(PySCF)。テストの代用品ではなく、実物を使うための補助
+    ├── screen_harness.py              # 画面のテストの共通の補助(実物のipywidgetsで組み立て、ボタンを押す)
+    ├── test_builder_editor_operations.py  # builder_editor.jsの編集の操作(node)
+    ├── test_optimize_writer.py        # 最適化の履歴記録の補助処理・molden出力
     ├── test_uma_*.py                   # UMA版(振動数の結果のまとめ・最適化・認証・計算の流れ・ログ・設定・ノートブックの構成など)
     ├── test_requirements.py             # requirements*.txtの方針(ipywidgetsを指定しない、など)
     ├── test_githooks.py                  # .githooksの動作(一時的なgitリポジトリで、mainでのAGENTS.mdの拒否・pushの中止を確認)
@@ -1347,7 +1350,7 @@ GPU割り当てを消費しないよう、「ハードウェアアクセラレ�
     - 目的: 原子を1個追加する
     - 呼出先: `_element`、`_vector`
     - 呼出元: `add_atom_bonded_at`
-    - 関連テスト: `tests/test_builder_backend.py`、`tests/test_builder_chemistry.py`、`tests/test_builder_geometry.py`
+    - 関連テスト: `tests/test_builder_backend.py`、`tests/test_builder_chemistry.py`、`tests/test_builder_editor_operations.py`、`tests/test_builder_geometry.py`
 
   - `replace_element(mol, index, element)`
     - 引数: 分子、原子番号、元素
@@ -1355,7 +1358,7 @@ GPU割り当てを消費しないよう、「ハードウェアアクセラレ�
     - 目的: 元素を入れ替える(結合は保つ。結合が1本の原子は結合長を合わせる。形式電荷は0にする)
     - 呼出先: `_index`、`_element`、`builder_backend.molecule.bond_length`
     - 呼出元: なし
-    - 関連テスト: `tests/test_builder_backend.py`、`tests/test_builder_chemistry.py`、`tests/test_builder_screen.py`
+    - 関連テスト: `tests/test_builder_backend.py`、`tests/test_builder_chemistry.py`、`tests/test_builder_editor_operations.py`、`tests/test_builder_screen.py`
 
   - `add_bond(mol, first, second)`
     - 引数: 分子、原子番号 2 つ
@@ -1363,7 +1366,7 @@ GPU割り当てを消費しないよう、「ハードウェアアクセラレ�
     - 目的: 単結合を追加する(結合があれば変えない)
     - 呼出先: `_index`
     - 呼出元: `add_atom_bonded_at`、`builder_backend.rings.attach_ring`、`builder_backend.rings.fuse_ring`
-    - 関連テスト: `tests/test_builder_backend.py`、`tests/test_builder_geometry.py`
+    - 関連テスト: `tests/test_builder_backend.py`、`tests/test_builder_editor_operations.py`、`tests/test_builder_geometry.py`
 
   - `set_bond(mol, first, second, order)`
     - 引数: 分子、原子番号 2 つ、結合次数(1〜3)
@@ -1371,7 +1374,7 @@ GPU割り当てを消費しないよう、「ハードウェアアクセラレ�
     - 目的: 結合を指定の次数にする(なければ追加する)
     - 呼出先: `_index`
     - 呼出元: `builder_backend.rings._alternate`
-    - 関連テスト: `tests/test_builder_chemistry.py`
+    - 関連テスト: `tests/test_builder_chemistry.py`、`tests/test_builder_editor_operations.py`
 
   - `change_charge(mol, index, delta)`
     - 引数: 分子、原子番号、+1か-1
@@ -1380,7 +1383,7 @@ GPU割り当てを消費しないよう、「ハードウェアアクセラレ�
     - 技術選定・例外: ありえない電荷は ValueError
     - 呼出先: `_index`、`common_backend.elements.ATOMIC_NUMBERS`（定数）
     - 呼出元: なし
-    - 関連テスト: `tests/test_builder_chemistry.py`、`tests/test_builder_geometry.py`、`tests/test_builder_screen.py`
+    - 関連テスト: `tests/test_builder_chemistry.py`、`tests/test_builder_editor_operations.py`、`tests/test_builder_geometry.py`、`tests/test_builder_screen.py`
 
   - `add_atom_bonded_at(mol, anchor, element, position)`
     - 引数: 分子、結合先、元素、座標
@@ -1388,7 +1391,7 @@ GPU割り当てを消費しないよう、「ハードウェアアクセラレ�
     - 目的: 指定の位置に原子を追加し、結合させる
     - 呼出先: `_index`、`add_atom`、`add_bond`
     - 呼出元: `add_bonded_atom`
-    - 関連テスト: `tests/test_builder_backend.py`、`tests/test_builder_geometry.py`
+    - 関連テスト: `tests/test_builder_backend.py`、`tests/test_builder_editor_operations.py`、`tests/test_builder_geometry.py`
 
   - `add_bonded_atom(mol, anchor, element, direction)`
     - 引数: 分子、結合先、元素、向き
@@ -1396,7 +1399,7 @@ GPU割り当てを消費しないよう、「ハードウェアアクセラレ�
     - 目的: 結合先から指定の向きに、共有結合半径の和だけ離して原子を追加し、結合させる
     - 呼出先: `_index`、`_vector`、`builder_backend.molecule.bond_length`、`_element`、`add_atom_bonded_at`
     - 呼出元: なし
-    - 関連テスト: `tests/test_builder_backend.py`、`tests/test_builder_chemistry.py`、`tests/test_builder_geometry.py`
+    - 関連テスト: `tests/test_builder_backend.py`、`tests/test_builder_chemistry.py`、`tests/test_builder_editor_operations.py`、`tests/test_builder_geometry.py`
 
   - `delete(mol, atoms=(), bonds=())`
     - 引数: 分子、原子番号、結合の原子番号の組
@@ -1419,7 +1422,7 @@ GPU割り当てを消費しないよう、「ハードウェアアクセラレ�
     - 目的: 2原子の番号(入力ファイルでの順番)を入れ替える。位置・元素・形式電荷・結合の番号も入れ替わる
     - 呼出先: `_index`
     - 呼出元: なし
-    - 関連テスト: `tests/test_builder_geometry.py`
+    - 関連テスト: `tests/test_builder_editor_operations.py`、`tests/test_builder_geometry.py`
 
   - `translate(mol, atoms, vector)`
     - 引数: 分子、原子番号、移動量
@@ -1427,7 +1430,7 @@ GPU割り当てを消費しないよう、「ハードウェアアクセラレ�
     - 目的: 指定の原子を平行移動する
     - 呼出先: `_index`、`_vector`
     - 呼出元: なし
-    - 関連テスト: `tests/test_builder_backend.py`
+    - 関連テスト: `tests/test_builder_backend.py`、`tests/test_builder_editor_operations.py`
 
 - `valence.py`
 
@@ -1638,7 +1641,7 @@ GPU割り当てを消費しないよう、「ハードウェアアクセラレ�
     - 目的: 何もない場所に、画面に向けた環の分子を追加する
     - 呼出先: `builder_backend.editing._vector`、`_merge`、`_complete_ring`
     - 呼出元: なし
-    - 関連テスト: `tests/test_builder_geometry.py`
+    - 関連テスト: `tests/test_builder_editor_operations.py`、`tests/test_builder_geometry.py`
 
   - `_neighbors(mol, index)`
     - 引数: 分子、原子番号
@@ -1663,7 +1666,7 @@ GPU割り当てを消費しないよう、「ハードウェアアクセラレ�
     - 技術選定・例外: 水素原子以外・重なる場合は ValueError
     - 呼出先: `builder_backend.editing._index`、`_neighbors`、`_complete_ring`、`RINGS`（定数）、`_rotation_between`、`builder_backend.molecule.bond_length`、`_rotation`、`_clearance`、`builder_backend.editing.delete`、`_as_tuples`、`_merge`、`builder_backend.editing.add_bond`
     - 呼出元: なし
-    - 関連テスト: `tests/test_builder_geometry.py`
+    - 関連テスト: `tests/test_builder_editor_operations.py`、`tests/test_builder_geometry.py`
 
   - `_ordered_path(mol, bonds)`
     - 引数: 分子、結合の組
@@ -1696,7 +1699,7 @@ GPU割り当てを消費しないよう、「ハードウェアアクセラレ�
     - 技術選定・例外: 重ね方のずれ0.35 Å超、水素以外の原子との距離1.0 Å未満、原子価超過は ValueError
     - 呼出先: `_template`、`_ordered_path`、`_neighbors`、`_placements`、`_clearance`、`builder_backend.valence.target_valence`、`_merge`、`builder_backend.molecule.Molecule`、`_as_tuples`、`builder_backend.editing.add_bond`、`_alternate`、`builder_backend.hydrogens.adjust`
     - 呼出元: なし
-    - 関連テスト: `tests/test_builder_geometry.py`
+    - 関連テスト: `tests/test_builder_editor_operations.py`、`tests/test_builder_geometry.py`
 
   - `_alternate(mol, chain)`
     - 引数: 分子、追加した結合の原子の並び
@@ -1766,7 +1769,7 @@ GPU割り当てを消費しないよう、「ハードウェアアクセラレ�
     - 目的: 選んだ原子の値を返す(種類は length・angle・dihedral。原子が足りなければ None)
     - 呼出先: `resolve`、`_value`
     - 呼出元: `builder_backend.session.BuilderSession.measure`
-    - 関連テスト: `tests/test_builder_geometry.py`、`tests/test_builder_screen.py`
+    - 関連テスト: `tests/test_builder_editor_operations.py`、`tests/test_builder_geometry.py`、`tests/test_builder_screen.py`
 
   - `_moving(mol, group, reference, others)`
     - 引数: 分子、グループ、基準の原子、2〜4番目の原子
@@ -2616,7 +2619,7 @@ GPU割り当てを消費しないよう、「ハードウェアアクセラレ�
     - 目的: 構造（ball and stick）の上に、電荷に応じた色の球と、（任意で）数値ラベルを重ねて表示する。原子数が多いと、ラベルが重なって見づらいため、ラベルは非表示にできる
     - 呼出先: `add_atom_charge_spheres`、`add_atom_charge_labels`
     - 呼出元: `gui.pyscf_screen.build_app`
-    - 関連テスト: `tests/test_plot_common.py`、`tests/test_visualizer.py`
+    - 関連テスト: `tests/test_plot_common.py`、`tests/test_pyscf_screen.py`、`tests/test_visualizer.py`
 
 - `pyscf_screen.py`
 
@@ -2629,7 +2632,7 @@ GPU割り当てを消費しないよう、「ハードウェアアクセラレ�
     - 技術選定: GUI は薄いエントリーポイントに留め、再利用可能な画面部品・計算部品を分離する
     - 呼出先: `common_backend.config_loader.load_yaml`、`common_backend.version.__version__`（定数）、`gui.parts.ChargeInput`、`gui.parts.MultiplicityInput`、`gui.builder_screen.ConditionSync`、`gui.builder_screen.StructurePreview`、`gui.parts.StructureFileInput`、`gui.builder_screen.ConditionSync.on_input_file`（コールバックとして登録）、`gui.builder_screen.StructurePreview.render_structure`（コールバックとして登録）、`gui.parts.StructureFileInput.set_file`、`gui.builder_screen.ConditionSync.apply_built`、`gui.builder_screen.BuilderPanel`、`gui.parts.dropdown_from_list`、`gui.parts.EnergyStructureViewer`、`gui.builder_screen.StructurePreview.render`（コールバックとして登録）、`gui.parts.VibrationViewer`、`gui.parts.DownloadPanel`、`gui.parts.EnergyStructureViewer.reset`、`gui.parts.VibrationViewer.reset`、`gui.parts.DownloadPanel.reset`、`pyscf_backend.analysis_pyscf.orbital_choices`、`pyscf_backend.visualizer_pyscf.render_orbital`、`gui.plot_common.render_charges`、`pyscf_backend.analysis_pyscf.compute_mulliken_charges`、`gui.plot_common.atomic_charges_table_html`、`gui.parts.ChargeInput.value`（属性として参照）、`gui.parts.MultiplicityInput.value`（属性として参照）、`gui.parts.StructureFileInput.read`、`gui.inputs.load_uploaded_structure`、`pyscf_backend.pipeline.CalculationSettings`、`pyscf_backend.pipeline.run_calculation`、`gui.parts.EnergyStructureViewer.show`、`gui.parts.VibrationViewer.setup`、`gui.parts.DownloadPanel.show`、`gui.outputs.xyz_download_items`、`gui.outputs.default_download_stem`、`common_backend.io_reader.StructureError`（例外の捕捉）、`pyscf_backend.engine.SCFConvergenceError`（例外の捕捉）
     - 呼出元: `ColabApp.ipynb`
-    - 関連テスト: `tests/test_pyscf_screen.py`
+    - 関連テスト: なし
 
 - `uma_screen.py`
 
@@ -2642,7 +2645,7 @@ GPU割り当てを消費しないよう、「ハードウェアアクセラレ�
     - 技術選定: トークンは GUI で保持せず環境変数だけから読むため、ノートブック保存時の漏えいを避ける
     - 呼出先: `common_backend.config_loader.load_yaml`、`common_backend.version.__version__`（定数）、`gui.parts.ChargeInput`、`gui.parts.MultiplicityInput`、`gui.builder_screen.ConditionSync`、`gui.builder_screen.StructurePreview`、`gui.parts.StructureFileInput`、`gui.builder_screen.ConditionSync.on_input_file`（コールバックとして登録）、`gui.builder_screen.StructurePreview.render_structure`（コールバックとして登録）、`gui.parts.StructureFileInput.set_file`、`gui.builder_screen.ConditionSync.apply_built`、`gui.builder_screen.BuilderPanel`、`gui.parts.dropdown_from_list`、`gui.parts.EnergyStructureViewer`、`gui.builder_screen.StructurePreview.render`（コールバックとして登録）、`gui.parts.VibrationViewer`、`gui.parts.DownloadPanel`、`gui.parts.EnergyStructureViewer.reset`、`gui.parts.VibrationViewer.reset`、`gui.parts.DownloadPanel.reset`、`gui.parts.ChargeInput.value`（属性として参照）、`gui.parts.MultiplicityInput.value`（属性として参照）、`gui.parts.StructureFileInput.read`、`gui.inputs.load_uploaded_structure`、`uma_backend.uma_pipeline.CalculationSettings`、`uma_backend.uma_pipeline.run_calculation`、`gui.parts.EnergyStructureViewer.show`、`gui.parts.VibrationViewer.setup`、`gui.parts.DownloadPanel.show`、`gui.outputs.xyz_download_items`、`gui.outputs.default_download_stem`、`common_backend.io_reader.StructureError`（例外の捕捉）、`uma_backend.uma_hf.UmaSetupError`（例外の捕捉）
     - 呼出元: `ColabApp_UMA.ipynb`
-    - 関連テスト: `tests/test_uma_screen.py`
+    - 関連テスト: なし
 
 ### pyscf_backend
 
@@ -2674,7 +2677,7 @@ PySCF を計算エンジンとする ab initio 計算パッケージ。`common_b
     - 目的: 再試行後にも SCF が収束しない場合の利用者向け例外
     - 呼出先: なし
     - 呼出元: `gui.pyscf_screen.build_app`（例外の捕捉）、`run_scf`
-    - 関連テスト: なし
+    - 関連テスト: `tests/test_engine.py`、`tests/test_pyscf_screen.py`
 
   - `_load_functional(functional_key: str) -> dict`
     - 引数: `functionals.yaml` の手法キー
@@ -2699,7 +2702,7 @@ PySCF を計算エンジンとする ab initio 計算パッケージ。`common_b
     - 技術選定: `cart=True` により 6D/10F の Molden 互換出力を優先する
     - 呼出先: `_load_basis`
     - 呼出元: `pyscf_backend.pipeline.run_calculation`
-    - 関連テスト: `tests/test_analysis_pyscf.py`、`tests/test_pipeline.py`
+    - 関連テスト: `tests/test_analysis_pyscf.py`、`tests/test_engine.py`、`tests/test_pipeline.py`
 
   - `_try_import_gpu4pyscf() -> module | None`
     - 引数: なし
@@ -2716,7 +2719,7 @@ PySCF を計算エンジンとする ab initio 計算パッケージ。`common_b
     - 技術選定: GPU 初期化失敗は計算を中断せず CPU にフォールバックする
     - 呼出先: `_load_functional`、`_try_import_gpu4pyscf`
     - 呼出元: `pyscf_backend.optimize.run_geometry_optimization`、`pyscf_backend.pipeline.run_calculation`
-    - 関連テスト: `tests/test_pipeline.py`
+    - 関連テスト: `tests/test_engine.py`、`tests/test_pipeline.py`
 
   - `run_scf(mf, defaults: dict, dm0 = None) -> object`
     - 引数: SCF オブジェクト、収束設定、任意の初期密度行列
@@ -2724,7 +2727,7 @@ PySCF を計算エンジンとする ab initio 計算パッケージ。`common_b
     - 目的: 既定条件で SCF を実行し、失敗時は緩和条件とレベルシフトで一度再試行する
     - 呼出先: `SCFConvergenceError`
     - 呼出元: `pyscf_backend.pipeline.run_calculation`
-    - 関連テスト: `tests/test_pipeline.py`
+    - 関連テスト: `tests/test_engine.py`、`tests/test_pipeline.py`
 
 - `optimize.py`
 
@@ -2734,7 +2737,7 @@ PySCF を計算エンジンとする ab initio 計算パッケージ。`common_b
     - 目的: PySCF 版の構造最適化の結果。共通の親クラスに、最終 Mole・GPU 情報・再計算用密度行列を足す
     - 呼出先: なし
     - 呼出元: `run_geometry_optimization`
-    - 関連テスト: `tests/test_optimization.py`、`tests/test_pipeline.py`
+    - 関連テスト: `tests/test_optimization.py`、`tests/test_optimize_writer.py`、`tests/test_pipeline.py`
 
   - `_to_numpy(arr) -> numpy.ndarray`
     - 引数: NumPy または CuPy の配列
@@ -2742,7 +2745,7 @@ PySCF を計算エンジンとする ab initio 計算パッケージ。`common_b
     - 目的: GPU4PySCF が返す CuPy 配列を、CPU に転送して NumPy 配列にそろえる内部補助関数
     - 呼出先: なし
     - 呼出元: `run_geometry_optimization`
-    - 関連テスト: なし
+    - 関連テスト: `tests/test_optimize_writer.py`
 
   - `_make_callback(result: OptimizationResult) -> callable`
     - 引数: 結果を入れる `OptimizationResult`
@@ -2750,7 +2753,7 @@ PySCF を計算エンジンとする ab initio 計算パッケージ。`common_b
     - 目的: 各最適化点のエネルギーと座標を、結果に記録する。1 ステップの記録に失敗しても、最適化自体は止めない
     - 呼出先: なし
     - 呼出元: `run_geometry_optimization`
-    - 関連テスト: なし
+    - 関連テスト: `tests/test_optimize_writer.py`
 
   - `run_geometry_optimization(mol, functional_key: str, defaults: dict, try_gpu: bool = True) -> OptimizationResult`
     - 引数: 初期 Mole、手法キー、設定、GPU 試行フラグ
@@ -2915,7 +2918,7 @@ PySCF を計算エンジンとする ab initio 計算パッケージ。`common_b
     - 技術選定: PySCF cube 出力を py3Dmol へ渡す
     - 呼出先: `_mo_coeff_for_cube`、`common_backend.cube.max_abs_value`
     - 呼出元: `gui.pyscf_screen.build_app`
-    - 関連テスト: `tests/test_visualizer.py`
+    - 関連テスト: `tests/test_pyscf_screen.py`、`tests/test_visualizer.py`
 
 - `writer_molden.py`
 
@@ -2926,7 +2929,7 @@ PySCF を計算エンジンとする ab initio 計算パッケージ。`common_b
     - 技術選定: PySCF の版差を吸収するため高水準 API を順に試し、最後に低水準 API へフォールバックする
     - 呼出先: なし
     - 呼出元: `pyscf_backend.pipeline.run_calculation`
-    - 関連テスト: `tests/test_pipeline.py`
+    - 関連テスト: `tests/test_optimize_writer.py`、`tests/test_pipeline.py`
 
 ### uma_backend
 
@@ -3058,7 +3061,7 @@ FAIR-Chem/UMA を計算エンジンとする機械学習ポテンシャル用パ
     - 目的: Hugging Face 認証、アクセス権、ライブラリ未導入など、UMA を使うための準備の問題に関する利用者向け例外。`uma_engine.py` からは再エクスポートせず、利用側は `uma_hf.UmaSetupError` と書く
     - 呼出先: なし
     - 呼出元: `ColabApp_UMA.ipynb`（例外の捕捉）、`gui.uma_screen.build_app`（例外の捕捉）、`uma_backend.uma_engine.load_predictor`、`check_model_access`、`login_from_environment`、`login_with_token`
-    - 関連テスト: `tests/test_uma_engine.py`、`tests/test_uma_hf.py`、`tests/test_uma_pipeline.py`
+    - 関連テスト: `tests/test_uma_engine.py`、`tests/test_uma_hf.py`、`tests/test_uma_pipeline.py`、`tests/test_uma_screen.py`
 
   - `login_with_token(token: str) -> None`
     - 引数: Hugging Face のトークン
@@ -3251,6 +3254,10 @@ YAML に選択肢と既定値を置き、既存パイプライン内の手法・
 
 	`fake_gui_env(colab: bool = True)`、`_build_ipywidgets`、`_build_ipython_display`、`_Env` は、`test_gui_parts.py`・`test_builder_screen.py` で画面部品をブラウザや Colab 接続なしで検証するための代用品（`qchem_colab_app.gui.parts` などを読み込み直す際、`sys.modules` だけでなく、親パッケージの属性も消す）（Text・IntText・Button・Dropdown などの代用ウィジェットを含む）を提供する。
 
+- `screen_harness.py`
+
+	`ScreenTestCase` は、`test_pyscf_screen.py`・`test_uma_screen.py` が画面を開き、ファイルを設定し、ボタンを押して出力を確認するための基底クラス。
+
 - `real_molecules.py`
 
 	`HAS_PYSCF`・`HAS_GEOMETRIC`・`HAS_ASE`・`HAS_PY3DMOL`・`HAS_IPYWIDGETS`・`HAS_TORCH`・`HAS_FAIRCHEM`（ライブラリが入っているか。入っていない環境では、`unittest.skipUnless` で、そのテストだけをスキップする）、`build_mole`・`atom_mole`・`run_scf`、実物の小さな計算結果（`water_rhf`・`methyl_uhf`・`methyl_rohf`・`oxygen_triplet_uhf`・`ethanol_cation_uhf`・`benzene_rhf`・`water_equilibrium_rhf`・`linear_water_rhf`。最初に使ったときに 1 回だけ計算して使い回す。どれも 1 秒未満）、`modified_copy`（使い回す結果を、複製してから書き換える）、`hypothetical_rhf`（計算していない RHF に、仮の軌道の占有数・エネルギーを入れる）は、テストで、外部ライブラリの代用品ではなく、実物を使うための補助を提供する。PySCF は関数の中で import するため、入っていない環境でも、このモジュールは読み込める（PySCF が入っている環境では、読み込み時に `pyscf.scf.hf.MUTE_CHKFILE = True` にして、SCF オブジェクトがチェックポイント用の一時ファイルを開かないようにする。PySCF 内部の `ResourceWarning: unclosed file` を防ぐため）。
@@ -3273,7 +3280,15 @@ YAML に選択肢と既定値を置き、既存パイプライン内の手法・
 
 - `test_builder_geometry.py`
 
-	対象: `builder_backend.rings`・`measure`・`cleanup`・`editing.swap_labels`・`editing.relabel`、`config/builder.yaml`の説明文が全ボタン・モードを網羅していること(各環の形、水素との置換、縮環の成否、数値調整と選び方の規則、整理後の結合長・平面性・配座の保持、ラベルの入れ替え)。
+	対象: `builder_backend.rings`・`measure`・`cleanup`・`editing.swap_labels`・`editing.relabel`、`config/builder.yaml`の説明文が全ボタン・モードを網羅していること(各環の形、水素との置換、縮環の成否、数値調整と選び方の規則、整理後の結合長・平面性・配座の保持、ラベルの入れ替え)。環を構成する原子の結合角を変えると、その原子と置換基だけが動くことも検証する。
+
+- `test_builder_editor_operations.py`
+
+	対象: `gui/builder_editor.js` の編集の操作。DOM・3Dmol.js・Colab のコールバックの代用品を node で動かし、各ツールのクリック・ドラッグ・キー・入力欄の操作で Python 側へ送る内容（元素・結合・電荷・原子団・選択と平行移動・消しゴム・数値調整・ラベル入替）、表示の回転・移動・拡大、通信の失敗の表示を検証する。原子の当たり判定は代用品の座標での確認で、実際の 3Dmol.js との組み合わせは Colab 実機で確認する。node がない環境ではスキップする。
+
+- `test_optimize_writer.py`
+
+	対象: `pyscf_backend.optimize` の履歴記録の補助処理（GPU 配列の転送、コールバックの別名のキーと失敗時の警告）と `pyscf_backend.writer_molden.write_molden`（実物の PySCF。簡便関数がない場合の書出しを含む）。
 
 - `test_builder_screen.py`
 
@@ -3321,7 +3336,7 @@ YAML に選択肢と既定値を置き、既存パイプライン内の手法・
 
 - `test_engine.py`
 
-	対象: `pyscf_backend.engine.contains_transition_metal`。遷移金属の判定（各周期の d ブロック元素と、隣接する主族元素の区別）と、GPU ランタイムの判定が `engine` に残っていない（`common_backend.runtime` にある）ことを検証する（Mole・SCF の構築と実行は PySCF が必要なため、Colab 実機で確認する）。構造は、実物の `common_backend.io_reader.Structure` で作る。
+	対象: `pyscf_backend.engine`。遷移金属の判定（各周期の d ブロック元素と、隣接する主族元素の区別）、GPU ランタイムの判定が `engine` に残っていないこと、`build_mole`（電荷・スピン・デカルト型の基底）、`build_scf`（閉殻・開殻、HF・B3LYP、GPU4PySCF がある場合と初期化に失敗した場合）、`run_scf`（再試行と `SCFConvergenceError`、初期密度行列）を検証する。Mole・SCF は実物の PySCF で構築し（ない環境ではスキップ）、GPU4PySCF は代用品に差し替える。
 
 - `test_freq.py`
 
@@ -3350,7 +3365,7 @@ Colab では、ファイル選択ボタンが画面に置かれていないこ�
 
 - `test_io_reader.py`
 
-	対象: `common_backend.io_reader.read_xyz`, `read_structure`, `validate_structure`, `validate_charge_and_multiplicity`, `Structure`, `StructureError`。XYZ の読込み、元素記号正規化、異常入力、原子重なり、電荷・多重度の整合、拡張子振り分けを検証する。
+	対象: `common_backend.io_reader.read_xyz`, `read_structure`, `validate_structure`, `validate_charge_and_multiplicity`, `Structure`, `StructureError`。XYZ の読込み、元素記号正規化、異常入力、原子重なり、電荷・多重度の整合、拡張子振り分け、実物の ASE による `.com`・`.gjf`・`.pdb` の読込みとエラーを検証する。
 
 - `test_config.py`
 
@@ -3374,7 +3389,7 @@ Colab では、ファイル選択ボタンが画面に置かれていないこ�
 
 - `test_pyscf_screen.py`
 
-	対象: `gui.pyscf_screen.build_app`。実物の ipywidgets で画面を組み立て、水の xyz ファイルを設定して実行ボタンを押し、構造最適化の収束・未収束に応じた完了時の表示を検証する（PySCF・geomeTRIC の計算も実物）。必要なライブラリがない環境ではスキップする。
+	対象: `gui.pyscf_screen.build_app`。実物の ipywidgets で画面を組み立て（`screen_harness.py`）、構造最適化の収束・未収束に応じた完了時の表示、分子軌道・原子電荷の表示と次の計算での消去、例外の種類ごとのエラー表示、構造ビルダーから受け取った構造・電荷・多重度を検証する（エラー表示の確認以外の計算は実物の PySCF・geomeTRIC）。必要なライブラリがない環境ではスキップする。
 
 - `test_pyscf_notebook.py`
 
@@ -3382,7 +3397,7 @@ Colab では、ファイル選択ボタンが画面に置かれていないこ�
 
 - `test_uma_screen.py`
 
-	対象: `gui.uma_screen.build_app`。実物の ipywidgets で画面を組み立て、`uma_backend.uma_pipeline.run_calculation` を差し替えて実行ボタンを押し、構造最適化の収束・未収束に応じた完了時の表示を検証する（UMA・ASE の計算は行わない）。必要なライブラリがない環境ではスキップする。
+	対象: `gui.uma_screen.build_app`。実物の ipywidgets で画面を組み立て（`screen_harness.py`）、`uma_backend.uma_pipeline.run_calculation` を差し替えて、構造最適化の収束・未収束に応じた完了時の表示、例外の種類ごとのエラー表示、構造ビルダーから受け取った構造・電荷・多重度を検証する（UMA・ASE の計算は行わない）。必要なライブラリがない環境ではスキップする。
 
 - `test_plot_common.py`
 
@@ -3414,7 +3429,7 @@ Colab では、ファイル選択ボタンが画面に置かれていないこ�
 
 - `test_uma_hf.py`
 
-	対象: `uma_backend.uma_hf.login_with_token`, `login_from_environment`, `has_hf_token`, `explain_hf_error`, `check_model_access`, `UmaSetupError`。Hugging Face トークンの空値・環境変数処理・非保持、ゲート付きモデル・HTTP エラーの説明を検証する。
+	対象: `uma_backend.uma_hf.login_with_token`, `login_from_environment`, `has_hf_token`, `explain_hf_error`, `check_model_access`, `UmaSetupError`。Hugging Face トークンの空値・環境変数処理・非保持、ゲート付きモデル・HTTP エラーの説明、ログインとアクセス確認（`huggingface_hub` は代用品に差し替える）を検証する。
 
 - `test_uma_freq.py`
 

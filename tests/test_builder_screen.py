@@ -390,7 +390,9 @@ const canvas = {parentNode: host, getBoundingClientRect() { return {left: 0, top
 const viewer = {getCanvas: () => canvas, removeAllModels() {}, addModel() { return {addAtoms() {}}; },
   removeAllShapes() {}, setStyle() {}, render() {}, addCylinder() {}, zoomTo() {}, translate() {}, zoom() {}, setView() {},
   getView: () => [0, 0, 0, 0, 0, 0, 0, 1], modelToScreen: p => ({x: 100 + 80 * p.x, y: 200 - 80 * p.y})};
-(0, eval)(fs.readFileSync(process.argv[2], 'utf8') + '\nglobalThis.qchemBuilder = qchemBuilder;');
+// eval ではなく vm で読み込むと、Node のカバレッジ計測(NODE_V8_COVERAGE)にファイル名が記録される
+require('vm').runInThisContext(fs.readFileSync(process.argv[2], 'utf8') + '\nglobalThis.qchemBuilder = qchemBuilder;',
+  {filename: process.argv[2]});
 const state = {atoms: input.symbols.map((elem, i) => ({elem: elem, x: i, y: 0, z: 0, q: 0, r: 0.4})),
                bonds: [], canUndo: false, canRedo: false, error: '', measure: null};
 qchemBuilder(viewer, {readOnly: input.readOnly, callback: input.callback, state: state, elements: ['H', 'C'],
