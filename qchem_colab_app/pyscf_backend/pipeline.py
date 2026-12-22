@@ -21,7 +21,7 @@ import tempfile
 import time
 from dataclasses import dataclass
 
-from qchem_colab_app.common_backend import io_reader, runtime, version, writer_xyz
+from qchem_colab_app.common_backend import energy, io_reader, runtime, version, writer_xyz
 from qchem_colab_app.pyscf_backend import engine, freq as freq_module, optimize, writer_molden
 
 
@@ -67,7 +67,10 @@ def run_calculation(structure, settings, defaults, log=print):
     ------
     io_reader.StructureError : 遷移金属を含む構造など、このバージョンで扱えない入力のとき
     engine.SCFConvergenceError : SCFが収束しなかったとき
-    RuntimeError : 構造最適化が収束しなかったとき(optimize が送出する)
+    RuntimeError : 構造最適化の計算に失敗したとき(optimize が送出する)
+
+    構造最適化が未収束の場合は例外にせず、警告を log に渡して、途中の構造で後続の処理を続ける
+    (結果の opt_result.converged が False になる)。
     """
     t_total_start = time.perf_counter()
     functional_key = settings.functional_key
@@ -97,6 +100,10 @@ def run_calculation(structure, settings, defaults, log=print):
             "エネルギー収束グラフが単調にならない可能性があります。"
             "qchem_colab_app/pyscf_backend/optimize.py の _make_callback() のキー名調整が"
             "必要かもしれません。")
+    if not opt_result.converged:
+        log(f"\n  [注意] 構造最適化が収束していません(上限: {defaults['geometry_optimization']['max_cycle']}ステップ)。\n"
+            "  以降の結果(構造・振動数・熱力学量など)は途中の構造に対する値のため、最適化構造として使わないでください。\n"
+            "  対策: ダウンロードしたxyzファイルを初期構造にして再計算する、または初期構造・電荷・スピン多重度を見直してください。")
 
     final_mol = opt_result.mol_final
     final_mol.cart = True  # 念のため明示(GaussView/MacMolPlt互換のデカルト型d/f軌道)
@@ -125,6 +132,7 @@ def run_calculation(structure, settings, defaults, log=print):
             f"(実測の壁時計時間: {time.perf_counter() - t_freq_start:.1f} 秒)")
         if freq_result.warning_message:
             log(f"  [注意] {freq_result.warning_message}")
+        _log_thermochemistry(freq_result, defaults, log)
 
     total_seconds = time.perf_counter() - t_total_start
     label = "構造最適化 + 振動数計算" if settings.do_frequency else "構造最適化のみ"
@@ -134,7 +142,8 @@ def run_calculation(structure, settings, defaults, log=print):
     final_symbols = [final_mol.atom_symbol(i) for i in range(final_mol.natm)]
     final_coords = [list(c) for c in final_mol.atom_coords(unit="Angstrom")]
 
-    xyz_comment = f"Optimized by qchem_colab_app (v{version.__version__}, {functional_key}/{basis_key})"
+    status = "Optimized" if opt_result.converged else "NOT CONVERGED structure"
+    xyz_comment = f"{status} by qchem_colab_app (v{version.__version__}, {functional_key}/{basis_key})"
     final_xyz_path, traj_xyz_path = writer_xyz.write_optimization_outputs(
         out_dir, final_symbols, final_coords, xyz_comment, opt_result)
 
@@ -146,3 +155,19 @@ def run_calculation(structure, settings, defaults, log=print):
         freq_result=freq_result, final_symbols=final_symbols, final_coords=final_coords,
         out_dir=out_dir, final_xyz_path=final_xyz_path, traj_xyz_path=traj_xyz_path,
         molden_path=molden_path, total_seconds=total_seconds)
+
+
+def _log_thermochemistry(freq_result, defaults, log):
+    """ZPEと自由エネルギーを log に渡す。求められなかった場合は何もしない(理由は warning_message にある)。"""
+    zpe = freq_result.zpe_hartree
+    if zpe is None:
+        return
+    lines = [
+        f"\n--- 熱力学量({freq_result.temperature_K} K、{defaults['frequency']['pressure_Pa']} Pa)---",
+        f"  ゼロ点振動エネルギー ZPE: {zpe:.6f} Hartree({zpe * energy.HARTREE_TO_KCAL_MOL:.2f} kcal/mol)",
+        f"  自由エネルギー G(電子エネルギーを含む): {freq_result.gibbs_hartree:.6f} Hartree",
+        "  (理想気体・剛体回転子・調和振動子の近似による値です)",
+    ]
+    if freq_result.n_imaginary > 0:
+        lines.append("  虚振動のモードは、これらの値に含まれていません。")
+    log("\n".join(lines))
