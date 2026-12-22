@@ -28,7 +28,8 @@ import real_molecules as rm  # noqa: E402
 from qchem_colab_app.common_backend import config_loader, io_reader, version  # noqa: E402
 from qchem_colab_app.pyscf_backend import freq, optimize, pipeline  # noqa: E402
 
-DEFAULTS = {"frequency": {"warn_natoms": 40}}
+DEFAULTS = {"frequency": {"warn_natoms": 40, "pressure_Pa": 101325},
+            "geometry_optimization": {"max_cycle": 100}}
 SKIP_NO_PYSCF = "PySCFがインストールされていないためスキップ"
 SKIP_NO_GEOMETRIC = "PySCFまたはgeomeTRICがインストールされていないためスキップ"
 WATER_COORDS = [[0.0, 0.0, 0.1173], [0.0, 0.7572, -0.4692], [0.0, -0.7572, -0.4692]]
@@ -55,6 +56,7 @@ def _optimization_result(final_mol, n_atoms, energies):
     result.gpu_message = "CPU (通常のPySCF) で計算します。"
     result.elapsed_seconds = 1.5
     result.dm0_guess = "dm0"
+    result.converged = True
     return result
 
 
@@ -255,6 +257,44 @@ class TestLogNotes(_Base):
         self.assertIn("構造最適化を開始します", buffer.getvalue())
 
 
+class TestConvergenceAndThermochemistry(_Base):
+    def _comment(self, result):
+        with open(result.final_xyz_path, encoding="utf-8") as f:
+            return f.read().splitlines()[1]
+
+    def test_converged_optimization_has_no_warning(self):
+        self.run_pipeline()
+        self.assertNotIn("構造最適化が収束していません", self.log_text)
+
+    def test_unconverged_optimization_is_warned_and_marked_in_the_xyz_comment(self):
+        self.opt_result.converged = False
+        result = self.run_pipeline()
+        self.assertIn("構造最適化が収束していません(上限: 100ステップ)", self.log_text)
+        self.assertTrue(self._comment(result).startswith("NOT CONVERGED"))
+
+    def test_zpe_and_free_energy_are_logged(self):
+        self.freq_result.zpe_hartree = 0.02
+        self.freq_result.gibbs_hartree = -75.5
+        self.freq_result.temperature_K = 298.15
+        self.run_pipeline()
+        self.assertIn("298.15 K、101325 Pa", self.log_text)
+        self.assertIn("0.020000 Hartree(12.55 kcal/mol)", self.log_text)
+        self.assertIn("-75.500000 Hartree", self.log_text)
+        self.assertNotIn("虚振動のモードは", self.log_text)
+
+    def test_imaginary_modes_are_noted_as_excluded(self):
+        self.freq_result.frequencies_cm1 = [-100.0, 1600.0]
+        self.freq_result.zpe_hartree = 0.01
+        self.freq_result.gibbs_hartree = -75.5
+        self.freq_result.temperature_K = 298.15
+        self.run_pipeline()
+        self.assertIn("虚振動のモードは", self.log_text)
+
+    def test_missing_thermochemistry_is_not_logged(self):
+        self.run_pipeline()
+        self.assertNotIn("熱力学量(", self.log_text)
+
+
 class TestManyAtoms(_Base):
     n_atoms = 40
 
@@ -263,7 +303,7 @@ class TestManyAtoms(_Base):
         self.assertIn("原子数が40と多いため", self.log_text)
 
     def test_threshold_is_read_from_the_defaults(self):
-        self.run_pipeline(defaults={"frequency": {"warn_natoms": 41}})
+        self.run_pipeline(defaults={**DEFAULTS, "frequency": {"warn_natoms": 41}})
         self.assertNotIn("原子数が40と多いため", self.log_text)
 
     def test_notice_is_not_shown_without_frequency_analysis(self):
@@ -354,8 +394,36 @@ class TestRealCalculation(unittest.TestCase):
     def test_the_log_reports_each_stage(self):
         text = "\n".join(self.logs)
         for expected in ("構造最適化を開始します", "最終構造でCPU上のSCFを再計算", "振動数計算を開始します",
-                         "構造最適化 + 振動数計算"):
+                         "構造最適化 + 振動数計算", "ゼロ点振動エネルギー ZPE", "自由エネルギー G"):
             self.assertIn(expected, text)
+
+
+@unittest.skipUnless(rm.HAS_PYSCF and rm.HAS_GEOMETRIC, SKIP_NO_GEOMETRIC)
+class TestRealUnconvergedOptimization(unittest.TestCase):
+    """最大ステップ数を1にして、実物のPySCFとgeomeTRICで未収束を起こす。"""
+
+    def test_reaching_the_step_limit_is_reported_as_not_converged(self):
+        defaults = config_loader.load_yaml("defaults.yaml")
+        defaults["geometry_optimization"]["max_cycle"] = 1
+        structure = io_reader.Structure(
+            symbols=["O", "H", "H"], coords=[[0.0, 0.0, 0.0], [1.4, 0.0, 0.0], [0.0, 1.4, 0.3]])
+        settings = pipeline.CalculationSettings(0, 1, "hf", "3-21g", do_frequency=False, try_gpu=False)
+        logs = []
+        result = pipeline.run_calculation(structure, settings, defaults, log=logs.append)
+        self.addCleanup(shutil.rmtree, result.out_dir, True)
+        self.assertFalse(result.opt_result.converged)
+        self.assertIn("構造最適化が収束していません", "\n".join(logs))
+
+
+@unittest.skipUnless(rm.HAS_PYSCF and rm.HAS_GEOMETRIC, SKIP_NO_GEOMETRIC)
+class TestOptimizationFailure(unittest.TestCase):
+    def test_type_error_is_reported_without_running_the_optimization_again(self):
+        from pyscf.geomopt import geometric_solver
+        defaults = config_loader.load_yaml("defaults.yaml")
+        with mock.patch.object(geometric_solver, "kernel", side_effect=TypeError("wrong signature")) as kernel:
+            with self.assertRaisesRegex(RuntimeError, "wrong signature"):
+                optimize.run_geometry_optimization(_mole(3), "hf", defaults, try_gpu=False)
+        self.assertEqual(kernel.call_count, 1)
 
 
 if __name__ == "__main__":

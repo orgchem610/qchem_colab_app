@@ -245,7 +245,10 @@ def build_app():
                 result = pipeline.run_calculation(structure, settings, defaults)
                 state["result"] = result
 
-                print("\n計算が完了しました。下の「③ 可視化」「④ ダウンロード」をご確認ください。")
+                if result.opt_result.converged:
+                    print("\n計算が完了しました。下の「③ 可視化」「④ ダウンロード」をご確認ください。")
+                else:
+                    print("\n⚠️ 計算は終了しましたが、構造最適化が収束していません。上の[注意]をご確認ください。")
 
                 energy_viewer.show(result.opt_result)
                 vib_viewer.setup(result.freq_result, result.final_symbols, result.final_coords)
