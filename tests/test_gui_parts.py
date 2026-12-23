@@ -17,6 +17,7 @@ import re
 import sys
 import tempfile
 import unittest
+from types import SimpleNamespace
 from unittest import mock
 
 sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..")))
@@ -621,6 +622,17 @@ class TestDropdownFromList(_Base):
         dd = self.gp.dropdown_from_list([{"label": "HF", "key": "hf"}, {"label": "B3LYP", "key": "b3lyp"}], "計算手法")
         self.assertEqual(dd.options, [("HF", "hf"), ("B3LYP", "b3lyp")])
         self.assertEqual(dd.value, "hf")
+
+
+class TestMultiplicitySetValue(unittest.TestCase):
+    def test_value_is_written_to_the_widget_as_an_integer(self):
+        import ipywidgets as widgets
+        from qchem_colab_app.gui import parts
+
+        with mock.patch.object(widgets, "IntText", lambda value, **kwargs: SimpleNamespace(value=value)):
+            multiplicity = parts.MultiplicityInput()
+        multiplicity.set_value("3")
+        self.assertEqual((multiplicity.value, multiplicity.widget.value), (3, 3))
 
 
 if __name__ == "__main__":

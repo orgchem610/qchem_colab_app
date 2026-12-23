@@ -132,6 +132,7 @@ class MultiplicityInput:
 
     widget : 入力欄(ipywidgets.IntText)
     value  : 現在のスピン多重度(整数)
+    set_value() で、入力欄の値を書き換える。
     """
 
     def __init__(self, value=1, description="スピン多重度"):
@@ -143,6 +144,9 @@ class MultiplicityInput:
     @property
     def value(self):
         return int(self.widget.value)
+
+    def set_value(self, value):
+        self.widget.value = int(value)
 
 
 # -----------------------------------------------------------------------------

@@ -39,13 +39,13 @@ _VDW_RADII = {
 _DEFAULT_VDW_RADIUS = 1.70
 
 # 構造の標準の表示スタイル(ball and stick)と、選択中の原子のスタイル(構造ビルダーの表示 builder_view も使う)
-_BASE_STYLE = {"stick": {}, "sphere": {"scale": 0.3}}
-_SELECTED_STYLE = {"stick": {"color": "orange"}, "sphere": {"scale": 0.45, "color": "orange"}}
+BASE_STYLE = {"stick": {}, "sphere": {"scale": 0.3}}
+SELECTED_STYLE = {"stick": {"color": "orange"}, "sphere": {"scale": 0.45, "color": "orange"}}
 
 
 def base_sphere_radius(symbol):
     """構造の標準の表示(ball and stick)で描く球の、おおよその半径[Å]。画面上の当たり判定に使う。"""
-    return _VDW_RADII.get(symbol, _DEFAULT_VDW_RADIUS) * _BASE_STYLE["sphere"]["scale"]
+    return _VDW_RADII.get(symbol, _DEFAULT_VDW_RADIUS) * BASE_STYLE["sphere"]["scale"]
 
 
 def render_single_structure(symbols, coords, width=500, height=400):
@@ -63,7 +63,7 @@ def render_single_structure(symbols, coords, width=500, height=400):
 
     view = py3Dmol.view(width=width, height=height)
     view.addModel(xyz_block, "xyz")
-    view.setStyle(_BASE_STYLE)
+    view.setStyle(BASE_STYLE)
     view.zoomTo()
     return view
 

@@ -108,11 +108,11 @@ def _complete_ring(name, rotation=None, center=(0.0, 0.0, 0.0)):
 
 def add_ring(mol, ring, position, axes):
     """何もない場所に、環の分子を追加する。axes(画面の右向き・上向き)に、環の面を合わせる。"""
-    right = np.array(editing._vector(axes[0]))
-    up = np.array(editing._vector(axes[1]))
+    right = np.array(editing.checked_vector(axes[0]))
+    up = np.array(editing.checked_vector(axes[1]))
     frame = np.column_stack([right, up, np.cross(right, up)])
     u, _, vt = np.linalg.svd(frame)
-    return _merge(mol, _complete_ring(ring, u @ vt, editing._vector(position)))
+    return _merge(mol, _complete_ring(ring, u @ vt, editing.checked_vector(position)))
 
 
 def _neighbors(mol, index):
@@ -127,7 +127,7 @@ def _clearance(points, others):
 
 def attach_ring(mol, ring, atom):
     """水素原子 atom を、環に置き換える。"""
-    editing._index(mol, atom)
+    editing.checked_atom_index(mol, atom)
     partners = _neighbors(mol, atom)
     if mol.symbols[atom] != "H" or len(partners) != 1:
         raise ValueError("原子団は、何もない場所・水素原子・結合に追加できます。")
@@ -167,7 +167,7 @@ def _ordered_path(mol, bonds):
     existing = {(i, j) for i, j, _ in mol.bonds}
     graph = nx.Graph()
     for first, second in bonds:
-        pair = tuple(sorted((editing._index(mol, first), editing._index(mol, second))))
+        pair = tuple(sorted((editing.checked_atom_index(mol, first), editing.checked_atom_index(mol, second))))
         if pair not in existing:
             raise ValueError("結合を指定してください。")
         graph.add_edge(*pair)

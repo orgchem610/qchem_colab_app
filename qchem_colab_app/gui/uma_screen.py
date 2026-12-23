@@ -28,6 +28,7 @@ importしない。tests/test_package_layering.py で検査している。)
     「4.」のセルを参照。
 
 【PySCF版と共通の部品】
+    画面の組み立てと実行の手順は、gui/calculation_screen.py の CalculationScreen にある。
     画面部品(gui/): 構造ファイルの入力(ドラッグ&ドロップ)・エネルギーグラフ(点のクリック)・
               振動アニメーション・ダウンロード・電荷とスピン多重度の入力欄(gui/parts.py)
     構造ビルダー(gui/builder_screen.py): 「① 構造ファイルと計算条件」の直前に置く。「初期構造として設定する」と、
@@ -46,169 +47,75 @@ importしない。tests/test_package_layering.py で検査している。)
 
 import traceback
 
-import ipywidgets as widgets
-from IPython.display import clear_output
-
 from qchem_colab_app.common_backend import config_loader, io_reader, version
-from qchem_colab_app.gui import builder_screen, parts, inputs, outputs
+from qchem_colab_app.gui import calculation_screen, parts
 from qchem_colab_app.uma_backend import uma_hf, uma_pipeline
 
 
-# -----------------------------------------------------------------------------
-# GUI本体
-# -----------------------------------------------------------------------------
+class UmaScreen(calculation_screen.CalculationScreen):
+    """UMA版の画面。"""
 
-def build_app():
-    models = config_loader.load_yaml("uma_models.yaml")
-    defaults = config_loader.load_yaml("uma_defaults.yaml")
-    gui_defaults = defaults["gui_defaults"]
+    CALLBACK_PREFIX = "qchem_uma"
+    DOWNLOAD_DESCRIPTION_WIDTH = "340px"
 
-    # --- ① 入力ウィジェット ---------------------------------------------------
-    title = widgets.HTML(
-        f"<h2>UMA版 構造最適化・振動数解析 (qchem_colab_app v{version.__version__})</h2>"
-        "<p>機械学習ポテンシャルUMAによる高速な構造最適化を行います。</p>"
-    )
+    def __init__(self, defaults: dict, models: list):
+        super().__init__(defaults)
+        self._models = models
 
-    # 電荷の入力欄は、PySCF版(pyscf_screen.py)と共通の部品(「+1」の形で表示・−1/+1ボタンつき)
-    charge_input = parts.ChargeInput(value=int(gui_defaults["charge"]))
-    mult_input = parts.MultiplicityInput(value=gui_defaults["multiplicity"])
+    def title_html(self):
+        return (f"<h2>UMA版 構造最適化・振動数解析 (qchem_colab_app v{version.__version__})</h2>"
+                "<p>機械学習ポテンシャルUMAによる高速な構造最適化を行います。</p>")
 
-    # 構造ファイルの入力・エネルギーグラフ・振動アニメーション・ダウンロード・構造ビルダーは、
-    # pyscf_screen.py(PySCF版)と共通の部品(gui/parts.py・gui/builder_screen.py)を使う。
-    # .inpと構造ビルダーが指定した電荷・スピン多重度は、入力欄に反映する。
-    sync = builder_screen.ConditionSync(charge_input, mult_input, gui_defaults["charge"],
-                                        gui_defaults["multiplicity"])
-    file_preview = builder_screen.StructurePreview(callback_prefix="qchem_uma_preview")
-    file_input = parts.StructureFileInput(callback_prefix="qchem_uma_drop", on_received=sync.on_input_file,
-                                          structure_renderer=file_preview.render_structure)
+    def create_engine_widgets(self):
+        self._model_dd = parts.dropdown_from_list(self._models, "UMAモデル")
+        default_model = self.defaults["gui_defaults"].get("model")
+        if default_model in [m["key"] for m in self._models]:
+            self._model_dd.value = default_model
+        return [self._model_dd]
 
-    def _apply_built_structure(content, filename, charge, multiplicity):
-        file_input.set_file(content, filename)
-        sync.apply_built(charge, multiplicity)
-
-    builder = builder_screen.BuilderPanel(on_apply=_apply_built_structure)
-
-    model_dd = parts.dropdown_from_list(models, "UMAモデル")
-    if gui_defaults.get("model") in [m["key"] for m in models]:
-        model_dd.value = gui_defaults["model"]
-
-    freq_checkbox = widgets.Checkbox(
-        value=gui_defaults["do_frequency"],
-        description="振動数計算も実行する",
-    )
-
-    input_box = widgets.VBox([
-        title,
-        builder.widget,
-        widgets.HTML("<h4>① 構造ファイルと計算条件</h4>"),
-        *file_input.widgets,
-        model_dd,
-        widgets.HBox([charge_input.controls, mult_input.widget]),
-        charge_input.message,
-        freq_checkbox,
-    ])
-
-    # --- ② 実行ボタン・ログ ------------------------------------------------
-    run_button = widgets.Button(description="計算を実行する", button_style="primary",
-                                 layout=widgets.Layout(width="200px"))
-    log_output = widgets.Output(layout=widgets.Layout(border="1px solid #ccc", padding="6px"))
-
-    # --- ③ 可視化エリア ---------------------------------------------------
-    viz_header = widgets.HTML("<h4>③ 可視化</h4>")
-
-    def _step_label(step_index, relative_energy_kcal, result):
-        # 構造表示の見出しに、UMA版では力の最大値(fmax)も添える
+    @staticmethod
+    def energy_step_label(step_index, relative_energy_kcal, result):
+        """構造表示の見出し。UMA版では力の最大値(fmax)も添える。"""
         return (f"ステップ {step_index}: 相対エネルギー {relative_energy_kcal:+.2f} kcal/mol"
                 f"  (力の最大値 fmax = {result.fmax_history[step_index]:.4f} eV/Å)")
 
-    result_preview = builder_screen.StructurePreview(callback_prefix="qchem_uma_result_preview")
-    energy_viewer = parts.EnergyStructureViewer(
-        callback_prefix="qchem_uma_plot", step_label=_step_label,
-        structure_renderer=result_preview.render)
-    vib_viewer = parts.VibrationViewer()
+    def run_calculation(self, structure, charge, multiplicity, filename):
+        settings = uma_pipeline.CalculationSettings(
+            charge=charge, multiplicity=multiplicity, model_key=self._model_dd.value,
+            do_frequency=bool(self.freq_checkbox.value), input_filename=filename)
+        return uma_pipeline.run_calculation(structure, settings, self.defaults)
 
-    viz_box = widgets.VBox([viz_header, energy_viewer.widget, vib_viewer.widget])
+    def report_completion(self, result):
+        if result.opt_result.converged:
+            print("\n計算が完了しました。下の「③ 可視化」「④ ダウンロード」をご確認ください。")
+        else:
+            print("\n⚠️ 計算は終了しましたが、構造最適化が収束していません。上の[注意]をご確認ください。")
 
-    # --- ④ ダウンロードエリア ------------------------------------------------
-    downloads = parts.DownloadPanel(tmp_prefix="qchem_uma_dl_", description_width="340px")
-    download_box = downloads.widget
+    def report_error(self, error):
+        if isinstance(error, (io_reader.StructureError, ValueError)):
+            print("\n❌ 入力内容にエラーがあります:")
+            print(str(error))
+        elif isinstance(error, uma_hf.UmaSetupError):
+            print("\n❌ UMAを使うための準備に問題があります:")
+            print(str(error))
+        elif isinstance(error, ImportError):
+            print("\n❌ 必要なライブラリを読み込めませんでした:")
+            print(f"{error}\n「3. 依存ライブラリのインストール」のセルを実行し直してください。")
+        elif isinstance(error, RuntimeError):
+            print("\n❌ 計算エラー:")
+            print(str(error))
+        else:
+            print("\n❌ 予期しないエラーが発生しました:")
+            print(f"{type(error).__name__}: {error}")
+            traceback.print_exc()
 
-    # -------------------------------------------------------------------
-    # 実行ボタンのハンドラ(計算パイプライン本体)
-    # -------------------------------------------------------------------
-    def on_run_clicked(_):
-        if run_button.disabled:
-            return
-        run_button.disabled = True
-        try:
-            _run_pipeline()
-        finally:
-            run_button.disabled = False
+    def extra_download_items(self, result):
+        return [("計算ログ(条件・履歴・振動数・UMAに関する情報)", result.log_path, "_log.txt", "計算ログ")]
 
-    def _reset_results():
-        """前回の計算結果の表示を、すべて消す(新しい結果と混ざらないように、計算の開始時に呼ぶ)。"""
-        energy_viewer.reset()
-        vib_viewer.reset()
-        downloads.reset()
 
-    def _run_pipeline():
-        with log_output:
-            clear_output(wait=True)
-            _reset_results()
-            try:
-                charge = charge_input.value
-                multiplicity = int(mult_input.value)
-
-                content_bytes, uploaded_filename = file_input.read()
-                structure = inputs.load_uploaded_structure(
-                    content_bytes, uploaded_filename, charge, multiplicity,
-                    defaults["validation"]["min_interatomic_distance_angstrom"])
-
-                settings = uma_pipeline.CalculationSettings(
-                    charge=charge, multiplicity=multiplicity, model_key=model_dd.value,
-                    do_frequency=bool(freq_checkbox.value), input_filename=uploaded_filename)
-                result = uma_pipeline.run_calculation(structure, settings, defaults)
-
-                if result.opt_result.converged:
-                    print("\n計算が完了しました。下の「③ 可視化」「④ ダウンロード」をご確認ください。")
-                else:
-                    print("\n⚠️ 計算は終了しましたが、構造最適化が収束していません。上の[注意]をご確認ください。")
-
-                energy_viewer.show(result.opt_result)
-                vib_viewer.setup(result.freq_result, result.final_symbols, result.final_coords)
-                downloads.show(
-                    [
-                        *outputs.xyz_download_items(result.final_xyz_path, result.traj_xyz_path),
-                        ("計算ログ(条件・履歴・振動数・UMAに関する情報)",
-                         result.log_path, "_log.txt", "計算ログ"),
-                    ],
-                    default_stem=outputs.default_download_stem(uploaded_filename),
-                )
-
-            except (io_reader.StructureError, ValueError) as e:
-                print("\n❌ 入力内容にエラーがあります:")
-                print(str(e))
-            except uma_hf.UmaSetupError as e:
-                print("\n❌ UMAを使うための準備に問題があります:")
-                print(str(e))
-            except ImportError as e:
-                print("\n❌ 必要なライブラリを読み込めませんでした:")
-                print(f"{e}\n「3. 依存ライブラリのインストール」のセルを実行し直してください。")
-            except RuntimeError as e:
-                print("\n❌ 計算エラー:")
-                print(str(e))
-            except Exception as e:
-                print("\n❌ 予期しないエラーが発生しました:")
-                print(f"{type(e).__name__}: {e}")
-                traceback.print_exc()
-
-    run_button.on_click(on_run_clicked)
-
-    return widgets.VBox([
-        input_box,
-        widgets.HTML("<h4>② 実行</h4>"),
-        run_button,
-        log_output,
-        viz_box,
-        download_box,
-    ])
+def build_app():
+    """UMA版の画面を組み立てて返す。"""
+    return UmaScreen(
+        defaults=config_loader.load_yaml("uma_defaults.yaml"),
+        models=config_loader.load_yaml("uma_models.yaml"),
+    ).build()
