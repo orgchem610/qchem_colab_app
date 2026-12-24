@@ -53,7 +53,7 @@
   (実際の`import`は、`from qchem_colab_app.gui import parts`の形)。
 - 命名: 最上位パッケージは、プロジェクト固有の名前`qchem_colab_app`を1つだけ置く(`gui`・`common`のような一般的な名前は、
   他のライブラリと衝突しうるため、最上位に置かない)。計算エンジンのパッケージは`<エンジン>_backend`、画面のモジュールは
-  `gui/<エンジン>_screen.py`、config/のYAMLを読む共通モジュールは`common_backend/config_loader.py`とする。
+  `gui/<エンジン>_screen.py`(共通の基底クラスは`gui/calculation_screen.py`)、config/のYAMLを読む共通モジュールは`common_backend/config_loader.py`とする。
   モジュール名は短い名詞(役割を表す)にし、動作を表す動詞句は関数名にする。
 - PySCF版とUMA版で似たコードがあっても、将来それぞれ独立に変えていく可能性があるものは、無理に共通化しない。
   - 共通化しているもの: 電荷・スピン多重度の入力欄、構造の読み込みと検証、最適化の標準出力2ファイルとダウンロード項目、
@@ -62,7 +62,8 @@
     振動数解析の数値計算と結果の入れ物(`common_backend.vibration`。数値計算を使うのは現在UMA版だけ。`FrequencyResult`は両方が使い、
     PySCF版は子クラスで熱力学量の項目を足す)、
     最適化の結果の入れ物(`common_backend.optimization`。`OptimizationResult`は両方が使い、PySCF版・UMA版は子クラスでエンジン固有の項目を足す)、元素のデータ(`common_backend.elements`)、GPUの判定(`common_backend.runtime`)、
-    ASEのAtomsへの変換(`common_backend.ase_bridge`)、原子電荷の描画(`gui.plot_common`)。
+    ASEのAtomsへの変換(`common_backend.ase_bridge`)、原子電荷の描画(`gui.plot_common`)、
+    計算の画面の組み立てと実行の手順(`gui.calculation_screen.CalculationScreen`)。
     1か所からしか呼ばれていなくても、特定のエンジンに依存しない部品は、共通のパッケージに置く方針である。
   - 独立のまま残しているもの: エラー表示の`except`の連鎖、進捗・ログの文面、計算の流れの結果クラス(`CalculationResult`)、
     設定ファイル(`defaults.yaml`・`uma_defaults.yaml`)、扱える元素の範囲、ノートブックの「1-a〜1-c」セル(リポジトリ取得前に動くため)。
@@ -190,6 +191,7 @@ qchem_colab_app/
 │   │   ├── outputs.py                 # 画面の出力まわりの関数(ダウンロード名・ダウンロード項目)
 │   │   ├── parts.py                   # 共通の画面部品(ファイル入力・グラフ+構造表示・振動・ダウンロード・電荷入力・スピン多重度入力)。構造表示は渡された関数で作る
 │   │   ├── builder_screen.py           # 構造ビルダーの画面と、「①」「③」の構造表示(StructurePreview)。PySCF版・UMA版の中に置く。builder_backendを呼び出す
+│   │   ├── calculation_screen.py       # 計算の画面の共通部分(組み立てと実行の手順の基底クラス)
 │   │   ├── builder_view.py             # 構造ビルダーの編集表示・表示専用の表示(py3Dmol+builder_editor.js)と、選んだ原子の数値の応答を作る
 │   │   ├── builder_editor.js           # 構造ビルダーと、「①」「③」の構造表示のブラウザ側(操作の受付・当たり判定・表示)
 │   │   ├── pyscf_screen.py             # PySCF版の画面(ColabApp.ipynbから呼ぶ。pyscf_backendを呼び出す)
@@ -831,7 +833,7 @@ GPU割り当てを消費しないよう、「ハードウェアアクセラレ�
   - `ATOMIC_NUMBERS`
     - 目的: 元素記号から原子番号への表（H〜Xe）。読み込める元素の範囲の判定、電荷・スピン多重度の検証で使う全電子数の計算、軌道の数え上げに使う。表はここだけに置く
     - 呼出先: なし
-    - 呼出元: `builder_backend.editing.change_charge`（定数）、`builder_backend.hydrogens._outer_electrons`（定数）、`builder_backend.molecule.matching_multiplicity`（定数）、`builder_backend.valence.allowed_valences`（定数）、`common_backend.gamess_input.format_gamess_input`（定数）、`common_backend.io_reader._read_with_ase`（定数）、`common_backend.io_reader.read_xyz`（定数）、`common_backend.io_reader.validate_charge_and_multiplicity`（定数）、`gui.builder_screen.BuilderPanel._render`（定数）、`pyscf_backend.analysis_pyscf._core_and_valence_orbital_counts`（定数）
+    - 呼出元: `builder_backend.editing.change_charge`（定数）、`builder_backend.hydrogens.outer_electrons`（定数）、`builder_backend.molecule.matching_multiplicity`（定数）、`builder_backend.valence.allowed_valences`（定数）、`common_backend.gamess_input.format_gamess_input`（定数）、`common_backend.io_reader._read_with_ase`（定数）、`common_backend.io_reader.read_xyz`（定数）、`common_backend.io_reader.validate_charge_and_multiplicity`（定数）、`gui.builder_screen.BuilderPanel._render`（定数）、`pyscf_backend.analysis_pyscf._core_and_valence_orbital_counts`（定数）
     - 関連テスト: `tests/test_elements.py`
 
   - `COVALENT_RADII`
@@ -995,7 +997,7 @@ GPU割り当てを消費しないよう、「ハードウェアアクセラレ�
   - `StructureError(ValueError)`
     - 目的: 利用者に表示可能な構造入力エラーを表す例外
     - 呼出先: なし
-    - 呼出元: `_read_gamess`、`_read_with_ase`、`read_structure`、`read_xyz`、`validate_charge_and_multiplicity`、`validate_structure`、`gui.builder_screen.BuilderPanel._on_download_clicked`（例外の捕捉）、`gui.inputs.extract_uploaded_file`、`gui.parts.StructureFileInput._update_preview`（例外の捕捉）、`gui.pyscf_screen.build_app`（例外の捕捉）、`gui.uma_screen.build_app`（例外の捕捉）、`pyscf_backend.pipeline.run_calculation`
+    - 呼出元: `_read_gamess`、`_read_with_ase`、`read_structure`、`read_xyz`、`validate_charge_and_multiplicity`、`validate_structure`、`gui.builder_screen.BuilderPanel._on_download_clicked`（例外の捕捉）、`gui.inputs.extract_uploaded_file`、`gui.parts.StructureFileInput._update_preview`（例外の捕捉）、`gui.pyscf_screen.PyscfScreen.report_error`（コールバックとして登録）、`gui.uma_screen.UmaScreen.report_error`（コールバックとして登録）、`pyscf_backend.pipeline.run_calculation`
     - 関連テスト: `tests/test_gui_input.py`、`tests/test_gui_parts.py`、`tests/test_io_reader.py`、`tests/test_pipeline.py`
 
   - `Structure(symbols: list[str], coords: list[list[float]], comment: str = "")`
@@ -1142,7 +1144,7 @@ GPU割り当てを消費しないよう、「ハードウェアアクセラレ�
   - `__version__`
     - 目的: リポジトリ全体のリリース番号（Git タグと同じ値）を保持する
     - 呼出先: なし
-    - 呼出元: `gui.builder_screen.BuilderPanel._inp_text`（定数）、`gui.builder_screen.BuilderPanel._xyz_text`（定数）、`gui.pyscf_screen.build_app`（定数）、`gui.uma_screen.build_app`（定数）、`pyscf_backend.pipeline.run_calculation`（定数）、`uma_backend.uma_pipeline.run_calculation`（定数）
+    - 呼出元: `gui.builder_screen.BuilderPanel._inp_text`（定数）、`gui.builder_screen.BuilderPanel._xyz_text`（定数）、`gui.pyscf_screen.PyscfScreen.title_html`（定数）、`gui.uma_screen.UmaScreen.title_html`（定数）、`pyscf_backend.pipeline.run_calculation`（定数）、`uma_backend.uma_pipeline.run_calculation`（定数）
     - 関連テスト: `tests/test_pipeline.py`、`tests/test_readme.py`、`tests/test_uma_pipeline.py`、`tests/test_version_sync.py`
 
 - `vibration.py`
@@ -1328,7 +1330,7 @@ GPU割り当てを消費しないよう、「ハードウェアアクセラレ�
     - 呼出元: `add_atom`、`add_bonded_atom`、`replace_element`
     - 関連テスト: なし
 
-  - `_index(mol, index)`
+  - `checked_atom_index(mol, index)`
     - 引数: 分子、原子番号(0始まり)
     - 戻り値: 原子番号
     - 目的: 範囲を検査する。内部補助関数
@@ -1336,7 +1338,7 @@ GPU割り当てを消費しないよう、「ハードウェアアクセラレ�
     - 呼出元: `add_atom_bonded_at`、`add_bond`、`add_bonded_atom`、`change_charge`、`delete`、`replace_element`、`set_bond`、`swap_labels`、`translate`、`builder_backend.measure.resolve`、`builder_backend.rings._ordered_path`、`builder_backend.rings.attach_ring`
     - 関連テスト: なし
 
-  - `_vector(values)`
+  - `checked_vector(values)`
     - 引数: 3個の数値
     - 戻り値: タプル
     - 目的: 有限の3次元ベクトルかを検査する。内部補助関数
@@ -1348,7 +1350,7 @@ GPU割り当てを消費しないよう、「ハードウェアアクセラレ�
     - 引数: 分子、元素、座標
     - 戻り値: 新しい分子
     - 目的: 原子を1個追加する
-    - 呼出先: `_element`、`_vector`
+    - 呼出先: `_element`、`checked_vector`
     - 呼出元: `add_atom_bonded_at`
     - 関連テスト: `tests/test_builder_backend.py`、`tests/test_builder_chemistry.py`、`tests/test_builder_editor_operations.py`、`tests/test_builder_geometry.py`
 
@@ -1356,7 +1358,7 @@ GPU割り当てを消費しないよう、「ハードウェアアクセラレ�
     - 引数: 分子、原子番号、元素
     - 戻り値: 新しい分子
     - 目的: 元素を入れ替える(結合は保つ。結合が1本の原子は結合長を合わせる。形式電荷は0にする)
-    - 呼出先: `_index`、`_element`、`builder_backend.molecule.bond_length`
+    - 呼出先: `checked_atom_index`、`_element`、`builder_backend.molecule.bond_length`
     - 呼出元: なし
     - 関連テスト: `tests/test_builder_backend.py`、`tests/test_builder_chemistry.py`、`tests/test_builder_editor_operations.py`、`tests/test_builder_screen.py`
 
@@ -1364,7 +1366,7 @@ GPU割り当てを消費しないよう、「ハードウェアアクセラレ�
     - 引数: 分子、原子番号 2 つ
     - 戻り値: 新しい分子
     - 目的: 単結合を追加する(結合があれば変えない)
-    - 呼出先: `_index`
+    - 呼出先: `checked_atom_index`
     - 呼出元: `add_atom_bonded_at`、`builder_backend.rings.attach_ring`、`builder_backend.rings.fuse_ring`
     - 関連テスト: `tests/test_builder_backend.py`、`tests/test_builder_editor_operations.py`、`tests/test_builder_geometry.py`
 
@@ -1372,7 +1374,7 @@ GPU割り当てを消費しないよう、「ハードウェアアクセラレ�
     - 引数: 分子、原子番号 2 つ、結合次数(1〜3)
     - 戻り値: 新しい分子
     - 目的: 結合を指定の次数にする(なければ追加する)
-    - 呼出先: `_index`
+    - 呼出先: `checked_atom_index`
     - 呼出元: `builder_backend.rings._alternate`
     - 関連テスト: `tests/test_builder_chemistry.py`、`tests/test_builder_editor_operations.py`
 
@@ -1381,7 +1383,7 @@ GPU割り当てを消費しないよう、「ハードウェアアクセラレ�
     - 戻り値: 新しい分子
     - 目的: 原子の形式電荷と全体の電荷を変える
     - 技術選定・例外: ありえない電荷は ValueError
-    - 呼出先: `_index`、`common_backend.elements.ATOMIC_NUMBERS`（定数）
+    - 呼出先: `checked_atom_index`、`common_backend.elements.ATOMIC_NUMBERS`（定数）
     - 呼出元: なし
     - 関連テスト: `tests/test_builder_chemistry.py`、`tests/test_builder_editor_operations.py`、`tests/test_builder_geometry.py`、`tests/test_builder_screen.py`
 
@@ -1389,7 +1391,7 @@ GPU割り当てを消費しないよう、「ハードウェアアクセラレ�
     - 引数: 分子、結合先、元素、座標
     - 戻り値: 新しい分子
     - 目的: 指定の位置に原子を追加し、結合させる
-    - 呼出先: `_index`、`add_atom`、`add_bond`
+    - 呼出先: `checked_atom_index`、`add_atom`、`add_bond`
     - 呼出元: `add_bonded_atom`
     - 関連テスト: `tests/test_builder_backend.py`、`tests/test_builder_editor_operations.py`、`tests/test_builder_geometry.py`
 
@@ -1397,7 +1399,7 @@ GPU割り当てを消費しないよう、「ハードウェアアクセラレ�
     - 引数: 分子、結合先、元素、向き
     - 戻り値: 新しい分子
     - 目的: 結合先から指定の向きに、共有結合半径の和だけ離して原子を追加し、結合させる
-    - 呼出先: `_index`、`_vector`、`builder_backend.molecule.bond_length`、`_element`、`add_atom_bonded_at`
+    - 呼出先: `checked_atom_index`、`checked_vector`、`builder_backend.molecule.bond_length`、`_element`、`add_atom_bonded_at`
     - 呼出元: なし
     - 関連テスト: `tests/test_builder_backend.py`、`tests/test_builder_chemistry.py`、`tests/test_builder_editor_operations.py`、`tests/test_builder_geometry.py`
 
@@ -1405,7 +1407,7 @@ GPU割り当てを消費しないよう、「ハードウェアアクセラレ�
     - 引数: 分子、原子番号、結合の原子番号の組
     - 戻り値: 新しい分子
     - 目的: 原子と結合を削除して番号を詰め、削除した原子の形式電荷を全体の電荷から引く
-    - 呼出先: `_index`
+    - 呼出先: `checked_atom_index`
     - 呼出元: `builder_backend.hydrogens.adjust`、`builder_backend.hydrogens.delete`、`builder_backend.rings.attach_ring`
     - 関連テスト: `tests/test_builder_backend.py`、`tests/test_builder_geometry.py`
 
@@ -1420,7 +1422,7 @@ GPU割り当てを消費しないよう、「ハードウェアアクセラレ�
     - 引数: 分子、原子番号 2 つ
     - 戻り値: 新しい分子
     - 目的: 2原子の番号(入力ファイルでの順番)を入れ替える。位置・元素・形式電荷・結合の番号も入れ替わる
-    - 呼出先: `_index`
+    - 呼出先: `checked_atom_index`
     - 呼出元: なし
     - 関連テスト: `tests/test_builder_editor_operations.py`、`tests/test_builder_geometry.py`
 
@@ -1428,7 +1430,7 @@ GPU割り当てを消費しないよう、「ハードウェアアクセラレ�
     - 引数: 分子、原子番号、移動量
     - 戻り値: 新しい分子
     - 目的: 指定の原子を平行移動する
-    - 呼出先: `_index`、`_vector`
+    - 呼出先: `checked_atom_index`、`checked_vector`
     - 呼出元: なし
     - 関連テスト: `tests/test_builder_backend.py`、`tests/test_builder_editor_operations.py`
 
@@ -1505,7 +1507,7 @@ GPU割り当てを消費しないよう、「ハードウェアアクセラレ�
     - 呼出元: `_directions`
     - 関連テスト: なし
 
-  - `_outer_electrons(symbol)`
+  - `outer_electrons(symbol)`
     - 引数: 元素記号
     - 戻り値: 最外殻電子の数
     - 目的: 非共有電子対の数の計算に使う。内部補助関数
@@ -1525,8 +1527,8 @@ GPU割り当てを消費しないよう、「ハードウェアアクセラレ�
     - 引数: 分子、対象の原子番号、置き直す原子番号
     - 戻り値: 新しい分子
     - 目的: 水素の数を原子価に合わせる
-    - 呼出先: `builder_backend.valence.target_valence`、`_unit`、`_add`、`_outer_electrons`、`_directions`、`builder_backend.molecule.bond_length`、`builder_backend.editing.delete`
-    - 呼出元: `delete`、`builder_backend.rings._complete_ring`、`builder_backend.rings.fuse_ring`、`builder_backend.session._with_hydrogens`
+    - 呼出先: `builder_backend.valence.target_valence`、`_unit`、`_add`、`outer_electrons`、`_directions`、`builder_backend.molecule.bond_length`、`builder_backend.editing.delete`
+    - 呼出元: `delete`、`builder_backend.rings._complete_ring`、`builder_backend.rings.fuse_ring`、`builder_backend.session._adjust`、`builder_backend.session._adjust_replaced`
     - 関連テスト: なし
 
   - `delete(mol, atoms=(), bonds=())`
@@ -1534,7 +1536,7 @@ GPU割り当てを消費しないよう、「ハードウェアアクセラレ�
     - 戻り値: 新しい分子
     - 目的: 削除して、水素を調整する
     - 呼出先: `builder_backend.editing.delete`、`adjust`
-    - 呼出元: `builder_backend.session._with_hydrogens`
+    - 呼出元: `builder_backend.session._delete_with_hydrogens`
     - 関連テスト: なし
 
 - `rings.py`
@@ -1639,7 +1641,7 @@ GPU割り当てを消費しないよう、「ハードウェアアクセラレ�
     - 引数: 分子、名前、座標、画面の右向き・上向き
     - 戻り値: 新しい分子
     - 目的: 何もない場所に、画面に向けた環の分子を追加する
-    - 呼出先: `builder_backend.editing._vector`、`_merge`、`_complete_ring`
+    - 呼出先: `builder_backend.editing.checked_vector`、`_merge`、`_complete_ring`
     - 呼出元: なし
     - 関連テスト: `tests/test_builder_editor_operations.py`、`tests/test_builder_geometry.py`
 
@@ -1664,7 +1666,7 @@ GPU割り当てを消費しないよう、「ハードウェアアクセラレ�
     - 戻り値: 新しい分子
     - 目的: 水素原子を環に置き換える
     - 技術選定・例外: 水素原子以外・重なる場合は ValueError
-    - 呼出先: `builder_backend.editing._index`、`_neighbors`、`_complete_ring`、`RINGS`（定数）、`_rotation_between`、`builder_backend.molecule.bond_length`、`_rotation`、`_clearance`、`builder_backend.editing.delete`、`_as_tuples`、`_merge`、`builder_backend.editing.add_bond`
+    - 呼出先: `builder_backend.editing.checked_atom_index`、`_neighbors`、`_complete_ring`、`RINGS`（定数）、`_rotation_between`、`builder_backend.molecule.bond_length`、`_rotation`、`_clearance`、`builder_backend.editing.delete`、`_as_tuples`、`_merge`、`builder_backend.editing.add_bond`
     - 呼出元: なし
     - 関連テスト: `tests/test_builder_editor_operations.py`、`tests/test_builder_geometry.py`
 
@@ -1672,7 +1674,7 @@ GPU割り当てを消費しないよう、「ハードウェアアクセラレ�
     - 引数: 分子、結合の組
     - 戻り値: 原子番号の道
     - 目的: 選んだ結合が、1本につながった道であれば順に並べる。内部補助関数
-    - 呼出先: `builder_backend.editing._index`
+    - 呼出先: `builder_backend.editing.checked_atom_index`
     - 呼出元: `fuse_ring`
     - 関連テスト: なし
 
@@ -1734,7 +1736,7 @@ GPU割り当てを消費しないよう、「ハードウェアアクセラレ�
     - 戻り値: グループの基準の原子
     - 目的: 選び方を検査する
     - 技術選定・例外: グループは2番目の原子と1本の結合(別の分子なら最も近い原子)、3番目・4番目は結合していなくてもよい。違反は ValueError
-    - 呼出先: `builder_backend.editing._index`、`_adjacency`、`_reach`
+    - 呼出先: `builder_backend.editing.checked_atom_index`、`_adjacency`、`_reach`
     - 呼出元: `measure`、`set_value`
     - 関連テスト: `tests/test_builder_geometry.py`
 
@@ -1812,7 +1814,7 @@ GPU割り当てを消費しないよう、「ハードウェアアクセラレ�
     - 引数: 分子、グラフ、原子、芳香環の原子
     - 戻り値: 結合角[°]
     - 目的: 原子を中心とする結合角の目安を返す(配位数が5以上は None)。内部補助関数
-    - 呼出先: `builder_backend.hydrogens._outer_electrons`
+    - 呼出先: `builder_backend.hydrogens.outer_electrons`
     - 呼出元: `_terms`
     - 関連テスト: なし
 
@@ -1861,12 +1863,36 @@ GPU割り当てを消費しないよう、「ハードウェアアクセラレ�
 
   現在の分子と、戻る・進むの履歴。
 
-  - `_with_hydrogens(name, request, before, after)`
-    - 引数: 操作名、操作の辞書、操作の前後の分子
+  - `_adjust(*keys, added=False, reposition=False)`
+    - 引数: 対象の原子を指す項目名、追加した原子を含めるか、水素を置き直すか
+    - 戻り値: 規則の関数
+    - 目的: 水素原子を合わせる規則を作る内部関数
+    - 呼出先: `builder_backend.hydrogens.adjust`
+    - 呼出元: なし
+    - 関連テスト: なし
+
+  - `_adjust_replaced(request, before, after)`
+    - 引数: 操作の辞書、操作の前後の分子
     - 戻り値: 新しい分子
-    - 目的: 操作に関係する原子の水素を調整する。内部補助関数
-    - 呼出先: `builder_backend.hydrogens.delete`、`builder_backend.hydrogens.adjust`
-    - 呼出元: `BuilderSession.apply`
+    - 目的: 元素の入替えの水素原子を調整する
+    - 呼出先: `builder_backend.hydrogens.adjust`
+    - 呼出元: なし
+    - 関連テスト: なし
+
+  - `_delete_with_hydrogens(request, before, after)`
+    - 引数: 操作の辞書、操作の前後の分子
+    - 戻り値: 新しい分子
+    - 目的: 削除を、水素原子の扱いを含めて行う
+    - 呼出先: `builder_backend.hydrogens.delete`
+    - 呼出元: なし
+    - 関連テスト: なし
+
+  - `_Operation(function, keys, hydrogens=None, takes_auto=False)`
+    - 引数: 編集の関数、項目名、水素の規則、自動調整の有無を渡すか
+    - 戻り値: 不変のデータ
+    - 目的: 操作1種類の定義。操作の追加は `_OPERATIONS` への1件の追加で行う
+    - 呼出先: なし
+    - 呼出元: なし
     - 関連テスト: なし
 
   - `BuilderSession(bond_tolerance=0.4, history_limit=100)`
@@ -1934,7 +1960,7 @@ GPU割り当てを消費しないよう、「ハードウェアアクセラレ�
       - 引数: 操作の辞書(`op` と引数)
       - 戻り値: なし
       - 目的: 画面から届いた操作を反映する(`autoHydrogen` が真なら水素も調整する)。誤りがあれば ValueError で、状態は変えない
-      - 呼出先: `BuilderSession.undo`、`BuilderSession.redo`、`_with_hydrogens`、`BuilderSession._commit`
+      - 呼出先: `BuilderSession.undo`、`BuilderSession.redo`、`BuilderSession._commit`
       - 呼出元: なし
       - 関連テスト: `tests/test_builder_backend.py`、`tests/test_builder_chemistry.py`、`tests/test_builder_geometry.py`
 
@@ -1960,21 +1986,21 @@ GPU割り当てを消費しないよう、「ハードウェアアクセラレ�
     - 目的: 「①」「③」の構造表示を、ビルダーと同じ見た目で作る。原子をクリックして選ぶと(Colabのみ)、1個なら元素と原子ラベル、2〜4個なら結合長・結合角・二面角を表示する。数値は、最後に作った表示の座標から、`measure_selection`の要求に応えて求める。1つの部品で作る表示は1度に1つだけ使う(「①」と「③」は別々の部品)
     - 技術選定: 結合の推定に`builder_backend`が要るため、`builder_backend`を呼び出してよい`builder_screen.py`に置く(`gui/parts.py`は呼び出せない)。`gui/parts.py`の部品には、表示を作る関数として渡す
     - 呼出先: `gui.colab_widgets.register_callback`、`StructurePreview._on_request`（コールバックとして登録）
-    - 呼出元: `gui.pyscf_screen.build_app`、`gui.uma_screen.build_app`
+    - 呼出元: `gui.calculation_screen.CalculationScreen._build_input_box`、`gui.calculation_screen.CalculationScreen._build_result_box`
     - 関連テスト: `tests/test_builder_screen.py`
     - `render(symbols, coords) -> py3Dmol.view`
       - 引数: 元素記号、Å座標
       - 戻り値: 表示専用のview
       - 目的: 結合を距離から推定して、表示専用のviewを作る。座標を覚える
       - 呼出先: `common_backend.config_loader.load_yaml`、`builder_backend.molecule.from_atoms`、`gui.builder_view.render_structure_view`、`gui.builder_view.build_state`
-      - 呼出元: `StructurePreview.render_structure`、`gui.pyscf_screen.build_app`（コールバックとして登録）、`gui.uma_screen.build_app`（コールバックとして登録）
+      - 呼出元: `StructurePreview.render_structure`、`gui.calculation_screen.CalculationScreen._build_result_box`（コールバックとして登録）
       - 関連テスト: なし
     - `render_structure(structure) -> py3Dmol.view`
       - 引数: 共通の構造
       - 戻り値: 表示専用のview
       - 目的: 構造から`render`で、表示専用のviewを作る(`StructureFileInput`の`structure_renderer`に渡す)
       - 呼出先: `StructurePreview.render`
-      - 呼出元: `gui.pyscf_screen.build_app`（コールバックとして登録）、`gui.uma_screen.build_app`（コールバックとして登録）
+      - 呼出元: `gui.calculation_screen.CalculationScreen._build_input_box`（コールバックとして登録）
       - 関連テスト: なし
     - `_on_request(request) -> IPython.display.JSON`
       - 引数: 要求の辞書(`{"op": "measure_selection", "indices": [...]}`)
@@ -1988,7 +2014,7 @@ GPU割り当てを消費しないよう、「ハードウェアアクセラレ�
     - 戻り値: `.inp`・構造ビルダーが指定した値を入力欄に反映するオブジェクト
     - 目的: 「①」の電荷・多重度の反映を、PySCF版・UMA版で共通にする
     - 呼出先: なし
-    - 呼出元: `gui.pyscf_screen.build_app`、`gui.uma_screen.build_app`
+    - 呼出元: `gui.calculation_screen.CalculationScreen._build_input_box`
     - 関連テスト: `tests/test_builder_screen.py`
     - `_set(charge, multiplicity)`
       - 引数: 電荷、多重度
@@ -2002,21 +2028,21 @@ GPU割り当てを消費しないよう、「ハードウェアアクセラレ�
       - 戻り値: なし
       - 目的: 利用者がファイルを選んだときに呼ぶ。`.inp`は電荷・多重度を反映し、ほかのファイルは、直前の指定値が変わっていなければ既定値に戻す
       - 呼出先: `common_backend.gamess_input.parse_gamess_input`、`ConditionSync._set`
-      - 呼出元: `gui.pyscf_screen.build_app`（コールバックとして登録）、`gui.uma_screen.build_app`（コールバックとして登録）
+      - 呼出元: なし
       - 関連テスト: なし
     - `apply_built(charge, multiplicity)`
       - 引数: 電荷、多重度
       - 戻り値: なし
       - 目的: 構造ビルダーからの設定を反映する
       - 呼出先: `ConditionSync._set`
-      - 呼出元: `gui.pyscf_screen.build_app`、`gui.uma_screen.build_app`
+      - 呼出元: なし
       - 関連テスト: なし
   - `BuilderPanel(on_apply)`
     - 引数: 「初期構造として設定する」の処理 `on_apply(中身, ファイル名, 電荷, 多重度)`
     - 戻り値: `widget` を公開する画面部品
     - 目的: 開閉ボタンと、開いたときの中身を組み立てる
     - 呼出先: `common_backend.config_loader.load_yaml`、`builder_backend.session.BuilderSession`、`gui.colab_widgets.register_callback`、`BuilderPanel._on_request`（コールバックとして登録）、`gui.parts.StructureFileInput`、`BuilderPanel._on_file_received`（コールバックとして登録）、`gui.parts.ChargeInput`、`gui.parts.MultiplicityInput`、`BuilderPanel._on_open_clicked`（コールバックとして登録）、`BuilderPanel._on_apply_clicked`（コールバックとして登録）、`BuilderPanel._on_download_clicked`（コールバックとして登録）
-    - 呼出元: `gui.pyscf_screen.build_app`、`gui.uma_screen.build_app`
+    - 呼出元: `gui.calculation_screen.CalculationScreen._build_input_box`
     - 関連テスト: `tests/test_builder_screen.py`
     - `_on_open_clicked(_)`
       - 引数: ボタン
@@ -2145,9 +2171,149 @@ GPU割り当てを消費しないよう、「ハードウェアアクセラレ�
     - 引数: 設定の辞書、大きさ
     - 戻り値: py3Dmolのview
     - 目的: `builder_editor.js` を追記したviewを作る。内部補助関数
-    - 呼出先: なし
+    - 呼出先: `gui.plot_common.BASE_STYLE`（定数）、`gui.plot_common.SELECTED_STYLE`（定数）
     - 呼出元: `render_builder_view`、`render_structure_view`
     - 関連テスト: `tests/test_builder_screen.py`
+
+- `calculation_screen.py`
+
+  計算の画面（PySCF 版・UMA 版）に共通する組み立てと、実行ボタンを押したあとの手順（前回の結果の消去、入力の読込みと検証、計算、完了の表示、結果の表示とダウンロード、例外の表示）を持つ。計算エンジンのパッケージは import しない。実行ボタンは計算中は無効化して二重実行を防ぐ。子クラスは `CALLBACK_PREFIX`・`DOWNLOAD_DESCRIPTION_WIDTH` と抽象メソッドを定める。画面に表示する文面は子クラスが持つ。
+
+  - `CalculationScreen(defaults: dict)`
+    - 引数: 設定（`gui_defaults` と `validation` を持つ辞書）
+    - 戻り値: 画面の基底クラス（抽象クラス）
+    - 目的: 画面の組み立てと実行の手順を共通化する
+    - 呼出先: なし
+    - 呼出元: なし
+    - 関連テスト: なし
+
+    - `build()`
+      - 引数: なし
+      - 戻り値: 画面全体の `VBox`
+      - 目的: 構造ビルダー、入力欄、実行ボタン、ログ欄、可視化欄、ダウンロード欄を組み立てる
+      - 呼出先: `CalculationScreen._build_input_box`、`CalculationScreen._build_result_box`、`gui.parts.DownloadPanel`、`CalculationScreen._on_run_clicked`（コールバックとして登録）
+      - 呼出元: なし
+      - 関連テスト: なし
+
+    - `title_html()`
+      - 引数: なし
+      - 戻り値: 見出しの HTML
+      - 目的: 抽象メソッド
+      - 呼出先: なし
+      - 呼出元: `CalculationScreen._build_input_box`
+      - 関連テスト: なし
+
+    - `create_engine_widgets()`
+      - 引数: なし
+      - 戻り値: エンジン固有の入力欄のリスト
+      - 目的: 抽象メソッド
+      - 呼出先: なし
+      - 呼出元: `CalculationScreen._build_input_box`
+      - 関連テスト: なし
+
+    - `run_calculation(structure, charge, multiplicity, filename)`
+      - 引数: 構造、電荷、多重度、ファイル名
+      - 戻り値: 計算結果
+      - 目的: 抽象メソッド
+      - 呼出先: なし
+      - 呼出元: `CalculationScreen._run`
+      - 関連テスト: なし
+
+    - `report_completion(result)`
+      - 引数: 計算結果
+      - 戻り値: なし
+      - 目的: 抽象メソッド。計算の終了をログ欄に表示する
+      - 呼出先: なし
+      - 呼出元: `CalculationScreen._run`
+      - 関連テスト: なし
+
+    - `report_error(error)`
+      - 引数: 例外
+      - 戻り値: なし
+      - 目的: 抽象メソッド。例外を利用者向けの文面で表示する
+      - 呼出先: なし
+      - 呼出元: `CalculationScreen._run`
+      - 関連テスト: なし
+
+    - `extra_download_items(result)`
+      - 引数: 計算結果
+      - 戻り値: ダウンロード項目のリスト
+      - 目的: 抽象メソッド。xyz 以外の項目を返す
+      - 呼出先: なし
+      - 呼出元: `CalculationScreen._show_results`
+      - 関連テスト: なし
+
+    - `create_result_widgets()`
+      - 引数: なし
+      - 戻り値: 表示欄のリスト（既定は空）
+      - 目的: エンジン固有の可視化欄を作る
+      - 呼出先: なし
+      - 呼出元: `CalculationScreen._build_result_box`
+      - 関連テスト: なし
+
+    - `show_engine_results(result)`
+      - 引数: 計算結果
+      - 戻り値: なし
+      - 目的: エンジン固有の結果を表示する（既定は何もしない）
+      - 呼出先: なし
+      - 呼出元: `CalculationScreen._show_results`
+      - 関連テスト: なし
+
+    - `reset_results()`
+      - 引数: なし
+      - 戻り値: なし
+      - 目的: グラフ・振動アニメーション・ダウンロードの表示を消す
+      - 呼出先: なし
+      - 呼出元: `CalculationScreen._run`
+      - 関連テスト: なし
+
+    - `_build_input_box()`
+      - 引数: なし
+      - 戻り値: 入力欄の `VBox`
+      - 目的: ①の入力欄と構造ビルダーを作る内部メソッド
+      - 呼出先: `CalculationScreen.title_html`、`gui.parts.ChargeInput`、`gui.parts.MultiplicityInput`、`gui.builder_screen.ConditionSync`、`gui.builder_screen.StructurePreview`、`gui.parts.StructureFileInput`、`gui.builder_screen.StructurePreview.render_structure`（コールバックとして登録）、`gui.builder_screen.BuilderPanel`、`CalculationScreen._apply_built_structure`（コールバックとして登録）、`CalculationScreen.create_engine_widgets`
+      - 呼出元: `CalculationScreen.build`
+      - 関連テスト: なし
+
+    - `_build_result_box()`
+      - 引数: なし
+      - 戻り値: 可視化欄の `VBox`
+      - 目的: ③の可視化欄を作る内部メソッド
+      - 呼出先: `gui.builder_screen.StructurePreview`、`gui.parts.EnergyStructureViewer`、`gui.builder_screen.StructurePreview.render`（コールバックとして登録）、`gui.parts.VibrationViewer`、`CalculationScreen.create_result_widgets`
+      - 呼出元: `CalculationScreen.build`
+      - 関連テスト: なし
+
+    - `_apply_built_structure(content, filename, charge, multiplicity)`
+      - 引数: 構造ファイルの中身、ファイル名、電荷、多重度
+      - 戻り値: なし
+      - 目的: 構造ビルダーの構造を①の入力に反映する
+      - 呼出先: なし
+      - 呼出元: `CalculationScreen._build_input_box`（コールバックとして登録）
+      - 関連テスト: なし
+
+    - `_on_run_clicked(_)`
+      - 引数: ボタン（使わない）
+      - 戻り値: なし
+      - 目的: 二重実行を防いで `_run` を呼ぶ
+      - 呼出先: `CalculationScreen._run`
+      - 呼出元: `CalculationScreen.build`（コールバックとして登録）
+      - 関連テスト: なし
+
+    - `_run()`
+      - 引数: なし
+      - 戻り値: なし
+      - 目的: 実行の手順。例外は `report_error` に渡す
+      - 呼出先: `CalculationScreen.reset_results`、`gui.inputs.load_uploaded_structure`、`CalculationScreen.run_calculation`、`CalculationScreen.report_completion`、`CalculationScreen._show_results`、`CalculationScreen.report_error`
+      - 呼出元: `CalculationScreen._on_run_clicked`
+      - 関連テスト: なし
+
+    - `_show_results(result, filename)`
+      - 引数: 計算結果、入力ファイル名
+      - 戻り値: なし
+      - 目的: グラフ・振動・エンジン固有の結果・ダウンロード項目を表示する
+      - 呼出先: `CalculationScreen.show_engine_results`、`gui.outputs.xyz_download_items`、`CalculationScreen.extra_download_items`、`gui.outputs.default_download_stem`
+      - 呼出元: `CalculationScreen._run`
+      - 関連テスト: なし
 
 - `colab_widgets.py`
 
@@ -2268,7 +2434,7 @@ GPU割り当てを消費しないよう、「ハードウェアアクセラレ�
     - 戻り値: 検証済みの共通構造
     - 目的: 構造の読込み（`read_uploaded_structure`）、概要のログ出力（`describe_structure`）、原子間距離の検証、電荷・多重度の検証を、PySCF 版・UMA 版で同じ手順にする。エンジンごとに異なる確認（遷移金属の判定など）は呼出元で行う
     - 呼出先: `read_uploaded_structure`、`describe_structure`、`common_backend.io_reader.validate_structure`、`common_backend.io_reader.validate_charge_and_multiplicity`
-    - 呼出元: `gui.pyscf_screen.build_app`、`gui.uma_screen.build_app`
+    - 呼出元: `gui.calculation_screen.CalculationScreen._run`
     - 関連テスト: `tests/test_gui_input.py`
 
   - `ChargeInputError(ValueError)`
@@ -2310,7 +2476,7 @@ GPU割り当てを消費しないよう、「ハードウェアアクセラレ�
     - 戻り値: `<入力名>_result` 形式の既定名
     - 目的: 出力ファイル群の名前を入力に対応付ける。PySCF 版・UMA 版の両方で同じ既定名（`<入力名>_result`）を使う
     - 呼出先: なし
-    - 呼出元: `gui.pyscf_screen.build_app`、`gui.uma_screen.build_app`
+    - 呼出元: `gui.calculation_screen.CalculationScreen._show_results`
     - 関連テスト: `tests/test_gui_output.py`
 
   - `xyz_download_items(final_xyz_path: str, trajectory_path: str) -> list[tuple[str, str, str, str]]`
@@ -2318,7 +2484,7 @@ GPU割り当てを消費しないよう、「ハードウェアアクセラレ�
     - 戻り値: `DownloadPanel.show` に渡す項目（説明、パス、ダウンロード名の末尾、ボタン名）2 件
     - 目的: 両 GUI で共通の 2 つのダウンロード項目を 1 か所で定義する。エンジンごとの項目（molden・計算ログ）は呼出元が足す
     - 呼出先: なし
-    - 呼出元: `gui.pyscf_screen.build_app`、`gui.uma_screen.build_app`
+    - 呼出元: `gui.calculation_screen.CalculationScreen._show_results`
     - 関連テスト: `tests/test_gui_output.py`
 
 - `parts.py`
@@ -2330,7 +2496,7 @@ GPU割り当てを消費しないよう、「ハードウェアアクセラレ�
     - 戻り値: ドロップダウン
     - 目的: YAML の選択肢を画面へ変換する
     - 呼出先: なし
-    - 呼出元: `gui.pyscf_screen.build_app`、`gui.uma_screen.build_app`
+    - 呼出元: `gui.pyscf_screen.PyscfScreen.create_engine_widgets`、`gui.uma_screen.UmaScreen.create_engine_widgets`
     - 関連テスト: `tests/test_gui_parts.py`
 
   - `ChargeInput(value: int = 0, description: str = "電荷")`
@@ -2339,21 +2505,21 @@ GPU割り当てを消費しないよう、「ハードウェアアクセラレ�
     - 目的: 電荷を `+1` の形で表示するテキスト入力欄を PySCF 版・UMA 版で共通にする。Enter／欄外クリックで値を整え、読み取れない入力は直前の値へ戻してメッセージを出す
     - 技術選定: 数値ウィジェット（IntText）では正の値に `+` を付けて表示できないため、Text と関数（`gui.inputs.format_charge`, `parse_charge`）を組み合わせる
     - 呼出先: `gui.inputs.format_charge`、`ChargeInput._on_text_changed`（コールバックとして登録）、`ChargeInput._step`
-    - 呼出元: `gui.builder_screen.BuilderPanel.__init__`、`gui.pyscf_screen.build_app`、`gui.uma_screen.build_app`
+    - 呼出元: `gui.builder_screen.BuilderPanel.__init__`、`gui.calculation_screen.CalculationScreen._build_input_box`
     - 関連テスト: `tests/test_builder_screen.py`、`tests/test_gui_parts.py`
     - `value`（プロパティ）
       - 戻り値: 現在の電荷（整数）
       - 目的: 入力欄で読み取れた最後の値を返す。読み取れない入力があっても、直前の有効な値のままになる
       - 呼出先: なし
-      - 呼出元: `gui.pyscf_screen.build_app`（属性として参照）、`gui.uma_screen.build_app`（属性として参照）
-      - 関連テスト: なし
+      - 呼出元: なし
+      - 関連テスト: `tests/test_gui_parts.py`
     - `set_value(value)`
       - 引数: 電荷
       - 戻り値: なし
       - 目的: 電荷をプログラムから指定する
       - 呼出先: `gui.inputs.format_charge`
       - 呼出元: なし
-      - 関連テスト: なし
+      - 関連テスト: `tests/test_gui_parts.py`
     - `_on_text_changed(change: dict) -> None`
       - 引数: ipywidgets の値変更通知
       - 戻り値: なし
@@ -2374,14 +2540,22 @@ GPU割り当てを消費しないよう、「ハードウェアアクセラレ�
     - 戻り値: `widget`（整数の入力欄 IntText）と `value`（現在の多重度の整数）を公開する部品
     - 目的: 電荷の入力欄と同じ幅・説明欄の幅にそろえ、PySCF 版・UMA 版で同じ見た目にする。値の範囲や電子数との整合は、この部品ではなく計算前の検証（`gui.inputs.load_uploaded_structure`）で確認する
     - 呼出先: なし
-    - 呼出元: `gui.builder_screen.BuilderPanel.__init__`、`gui.pyscf_screen.build_app`、`gui.uma_screen.build_app`
+    - 呼出元: `gui.builder_screen.BuilderPanel.__init__`、`gui.calculation_screen.CalculationScreen._build_input_box`
     - 関連テスト: `tests/test_builder_screen.py`、`tests/test_gui_parts.py`
+    - `set_value(value)`
+      - 引数: 多重度
+      - 戻り値: なし
+      - 目的: 入力欄の値を整数で書き換える
+      - 呼出先: なし
+      - 呼出元: なし
+      - 関連テスト: `tests/test_gui_parts.py`
+
     - `value`（プロパティ）
       - 戻り値: 現在のスピン多重度（整数）
       - 目的: 入力欄（`IntText`）の値を整数で返す
       - 呼出先: なし
-      - 呼出元: `gui.pyscf_screen.build_app`（属性として参照）、`gui.uma_screen.build_app`（属性として参照）
-      - 関連テスト: なし
+      - 呼出元: なし
+      - 関連テスト: `tests/test_gui_parts.py`
 
   - `StructureFileInput(callback_prefix: str = "qchem_drop", show_preview: bool = True, on_received=None, structure_renderer=None)`
     - 引数: Colab コールバック名接頭辞、受け取った構造を表示するか、利用者がファイルを選ぶたびに呼ぶ関数 `on_received(中身, ファイル名)`、3D表示を作る関数 `structure_renderer(構造)`(省略時は ball and stick)
@@ -2389,15 +2563,15 @@ GPU割り当てを消費しないよう、「ハードウェアアクセラレ�
     - 目的: ドラッグ＆ドロップ（枠をクリックしても選べる）と通常のファイル選択を統一する
     - 技術選定: Colab では `gui.colab_widgets`、それ以外では標準 FileUpload をフォールバックにする。Colab では、枠をクリックしても選べるため、枠の下のファイル選択ボタンは置かない
     - 呼出先: `gui.colab_widgets.register_callback`、`StructureFileInput._on_file_dropped`（コールバックとして登録）、`gui.colab_widgets.build_drop_zone_html`、`StructureFileInput._on_upload_changed`（コールバックとして登録）
-    - 呼出元: `gui.builder_screen.BuilderPanel.__init__`、`gui.pyscf_screen.build_app`、`gui.uma_screen.build_app`
+    - 呼出元: `gui.builder_screen.BuilderPanel.__init__`、`gui.calculation_screen.CalculationScreen._build_input_box`
     - 関連テスト: `tests/test_gui_parts.py`
     - `set_file(content, filename)`
       - 引数: ファイルの中身、ファイル名
       - 戻り値: なし
       - 目的: プログラムから入力ファイルを指定する(`on_received` は呼ばない)
       - 呼出先: `StructureFileInput._update_preview`
-      - 呼出元: `gui.pyscf_screen.build_app`、`gui.uma_screen.build_app`
-      - 関連テスト: なし
+      - 呼出元: なし
+      - 関連テスト: `tests/test_gui_parts.py`
     - `_notify_received()`
       - 引数: なし
       - 戻り値: なし
@@ -2411,7 +2585,7 @@ GPU割り当てを消費しないよう、「ハードウェアアクセラレ�
       - 目的: ドロップされたファイルを検証して最新の入力として記録し、`_notify_received` を呼ぶ。検証に失敗したときは、理由を表示して、記録を無効にする
       - 呼出先: `gui.colab_widgets.parse_dropped_payload`、`StructureFileInput._clear_preview`、`StructureFileInput._notify_received`
       - 呼出元: `StructureFileInput.__init__`（コールバックとして登録）
-      - 関連テスト: なし
+      - 関連テスト: `tests/test_gui_parts.py`
     - `_on_upload_changed(change: dict) -> None`
       - 引数: ipywidgets の値変更通知
       - 戻り値: なし
@@ -2438,8 +2612,8 @@ GPU割り当てを消費しないよう、「ハードウェアアクセラレ�
       - 戻り値: 最後に選択された構造ファイルの内容と名前
       - 目的: 計算パイプラインに入力を渡す
       - 呼出先: `gui.inputs.extract_uploaded_file`
-      - 呼出元: `StructureFileInput._notify_received`、`StructureFileInput._update_preview`、`gui.pyscf_screen.build_app`、`gui.uma_screen.build_app`
-      - 関連テスト: なし
+      - 呼出元: `StructureFileInput._notify_received`、`StructureFileInput._update_preview`
+      - 関連テスト: `tests/test_gui_parts.py`
 
   - `default_step_label(step_index: int, relative_energy_kcal: float, result) -> str`
     - 引数: ステップ番号、相対エネルギー、最適化結果
@@ -2455,22 +2629,22 @@ GPU割り当てを消費しないよう、「ハードウェアアクセラレ�
     - 目的: エネルギー点、スライダー、対応構造を同期する。構造表示は `structure_renderer` で作る（画面は、原子を選択でき、結合長・結合角・二面角を表示する `gui.builder_screen.StructurePreview.render` を渡す。省略すると、原子を選択できない `plot_common.render_single_structure`）。表示する構造を切り替えると、表示が作り直されるため、原子の選択も解除される
     - 技術選定: SVG のクリック連携とスライダーの双方を提供し、通信失敗時も構造選択を可能にする。原子の選択と数値の表示は、渡された表示が行う（`gui/parts.py` は `builder_backend` を呼び出せないため、結合の推定を含む表示は、呼び出し側から渡す）。
     - 呼出先: `default_step_label`（コールバックとして登録）、`EnergyStructureViewer._on_slider_changed`（コールバックとして登録）、`gui.colab_widgets.register_callback`、`EnergyStructureViewer._on_plot_clicked`（コールバックとして登録）
-    - 呼出元: `gui.pyscf_screen.build_app`、`gui.uma_screen.build_app`
+    - 呼出元: `gui.calculation_screen.CalculationScreen._build_result_box`
     - 関連テスト: `tests/test_gui_parts.py`
     - `show(result) -> None`
       - 引数: `energies` と `coords_history` を持つ最適化結果
       - 戻り値: なし
       - 目的: 対応するエネルギー・座標だけを UI に反映する
       - 呼出先: `EnergyStructureViewer._draw_energy_plot`、`EnergyStructureViewer._show_structure_at_step`
-      - 呼出元: `gui.pyscf_screen.build_app`、`gui.uma_screen.build_app`
-      - 関連テスト: なし
+      - 呼出元: なし
+      - 関連テスト: `tests/test_gui_parts.py`
     - `reset() -> None`
       - 引数: なし
       - 戻り値: なし
       - 目的: 前回の結果（グラフ・構造・スライダー・保持している結果）を消す。新しい計算を始めるときに呼ぶ
       - 呼出先: なし
-      - 呼出元: `gui.pyscf_screen.build_app`、`gui.uma_screen.build_app`
-      - 関連テスト: なし
+      - 呼出元: なし
+      - 関連テスト: `tests/test_gui_parts.py`
     - `_show_structure_at_step(step_index: int) -> None`
       - 引数: 表示するステップの番号
       - 戻り値: なし
@@ -2505,22 +2679,22 @@ GPU割り当てを消費しないよう、「ハードウェアアクセラレ�
     - 戻り値: `widget` 属性でモード選択と表示ボタンを公開する部品
     - 目的: 振動数解析結果に基づく振動アニメーションを表示する
     - 呼出先: `VibrationViewer._on_button_clicked`（コールバックとして登録）
-    - 呼出元: `gui.pyscf_screen.build_app`、`gui.uma_screen.build_app`
+    - 呼出元: `gui.calculation_screen.CalculationScreen._build_result_box`
     - 関連テスト: `tests/test_gui_parts.py`
     - `reset() -> None`
       - 引数: なし
       - 戻り値: なし
       - 目的: 前回の振動アニメーションの表示を消す。`setup(None, None, None)` と同じ
       - 呼出先: `VibrationViewer.setup`
-      - 呼出元: `gui.pyscf_screen.build_app`、`gui.uma_screen.build_app`
-      - 関連テスト: なし
+      - 呼出元: なし
+      - 関連テスト: `tests/test_gui_parts.py`
     - `setup(freq_result, symbols, coords) -> None`
       - 引数: 振動数結果、元素記号、最終座標
       - 戻り値: なし
       - 目的: 計算の有無とモードに応じて操作部を有効化する
       - 呼出先: なし
-      - 呼出元: `VibrationViewer.reset`、`gui.pyscf_screen.build_app`、`gui.uma_screen.build_app`
-      - 関連テスト: なし
+      - 呼出元: `VibrationViewer.reset`
+      - 関連テスト: `tests/test_gui_parts.py`
     - `_on_button_clicked(_) -> None`
       - 引数: ボタンのクリック通知
       - 戻り値: なし
@@ -2534,32 +2708,44 @@ GPU割り当てを消費しないよう、「ハードウェアアクセラレ�
     - 戻り値: `widget` 属性でダウンロード欄を公開する部品
     - 目的: Colab では任意名でダウンロードし、ローカルでは出力パスを表示する
     - 呼出先: なし
-    - 呼出元: `gui.pyscf_screen.build_app`、`gui.uma_screen.build_app`
+    - 呼出元: `gui.calculation_screen.CalculationScreen.build`
     - 関連テスト: `tests/test_gui_parts.py`
     - `reset() -> None`
       - 引数: なし
       - 戻り値: なし
       - 目的: 前回のダウンロードボタンを消す。新しい計算を始めるときに呼ぶ
       - 呼出先: なし
-      - 呼出元: `gui.pyscf_screen.build_app`、`gui.uma_screen.build_app`
-      - 関連テスト: なし
+      - 呼出元: なし
+      - 関連テスト: `tests/test_gui_parts.py`
     - `show(items, default_stem: str = "") -> None`
       - 引数: （説明、ファイルのパス、ダウンロード名の末尾、ボタンの表示名）の一覧、ファイル名の既定の幹
       - 戻り値: なし
       - 目的: 現在の計算結果に対応するダウンロードの画面を作り直す。各ボタンに、Colab の `files.download` の呼出しを束縛し、すべての出力に同じ安全なファイル名の規則を適用する
       - 呼出先: `gui.outputs.sanitize_filename_stem`
-      - 呼出元: `gui.pyscf_screen.build_app`、`gui.uma_screen.build_app`
-      - 関連テスト: なし
+      - 呼出元: なし
+      - 関連テスト: `tests/test_gui_parts.py`
 
 - `plot_common.py`
 
   py3Dmol による、計算エンジン非依存の可視化部品（構造・振動アニメーション・原子電荷の色分け）と、原子電荷の HTML の表。引数は、PySCF の Mole などではなく、元素記号・座標・電荷のプレーンな値に限る。エネルギー収束グラフは `gui.energy_plot.build_energy_plot_html` が自前の SVG で描く。原子電荷の関数は、PySCF の Mole などに依存しない。原子を選択できる構造表示は、このモジュールではなく `gui.builder_screen.StructurePreview`（`builder_editor.js` の表示専用モード）が作る。
 
+  - `BASE_STYLE`
+    - 目的: 標準の構造表示の形式（py3Dmol の指定）
+    - 呼出先: なし
+    - 呼出元: `gui.builder_view._view`（定数）、`base_sphere_radius`（定数）、`render_single_structure`（定数）
+    - 関連テスト: なし
+
+  - `SELECTED_STYLE`
+    - 目的: 選択した原子の表示形式
+    - 呼出先: なし
+    - 呼出元: `gui.builder_view._view`（定数）
+    - 関連テスト: なし
+
   - `base_sphere_radius(symbol)`
     - 引数: 元素記号
     - 戻り値: 球の半径[Å]
     - 目的: 標準の表示の球の大きさを返す(構造ビルダーの当たり判定に使う)
-    - 呼出先: なし
+    - 呼出先: `BASE_STYLE`（定数）
     - 呼出元: `gui.builder_view.build_state`
     - 関連テスト: なし
 
@@ -2567,7 +2753,7 @@ GPU割り当てを消費しないよう、「ハードウェアアクセラレ�
     - 引数: 元素記号、Å 座標、表示サイズ
     - 戻り値: 1 構造の 3D ビュー
     - 目的: 1 構造を、原子を選択できない簡易な表示（ball and stick）で作る。原子を選択でき、結合長・結合角・二面角を表示する構造表示は、`gui.builder_screen.StructurePreview` が作る
-    - 呼出先: なし
+    - 呼出先: `BASE_STYLE`（定数）
     - 呼出元: `gui.builder_screen.BuilderPanel._render`、`gui.parts.EnergyStructureViewer._show_structure_at_step`（コールバックとして登録）、`gui.parts.StructureFileInput._update_preview`
     - 関連テスト: `tests/test_gui_parts.py`、`tests/test_plot_common.py`
 
@@ -2584,7 +2770,7 @@ GPU割り当てを消費しないよう、「ハードウェアアクセラレ�
     - 戻り値: 原子番号・元素・Mulliken 電荷を並べた HTML の表
     - 目的: 原子電荷を、符号つきの数値の表で示す
     - 呼出先: なし
-    - 呼出元: `gui.pyscf_screen.build_app`
+    - 呼出元: `gui.pyscf_screen.OrbitalChargeViewer._on_charge_button_clicked`
     - 関連テスト: `tests/test_plot_common.py`、`tests/test_visualizer.py`
 
   - `add_atom_charge_labels(view, coords, charges, font_size: int = 12) -> view`
@@ -2618,32 +2804,230 @@ GPU割り当てを消費しないよう、「ハードウェアアクセラレ�
     - 戻り値: 電荷を色分けした 3D ビュー
     - 目的: 構造（ball and stick）の上に、電荷に応じた色の球と、（任意で）数値ラベルを重ねて表示する。原子数が多いと、ラベルが重なって見づらいため、ラベルは非表示にできる
     - 呼出先: `add_atom_charge_spheres`、`add_atom_charge_labels`
-    - 呼出元: `gui.pyscf_screen.build_app`
+    - 呼出元: `gui.pyscf_screen.OrbitalChargeViewer._render_charges`
     - 関連テスト: `tests/test_plot_common.py`、`tests/test_pyscf_screen.py`、`tests/test_visualizer.py`
 
 - `pyscf_screen.py`
 
-  PySCF 版アプリケーションの画面組み立て役。入力値の収集、アップロードされたファイルの読込みと検証、結果の表示（可視化・ダウンロード）、例外の利用者向けメッセージへの変換だけを行い、計算の流れは `pyscf_backend/pipeline.py`、共通画面部品(`gui.parts` など)を使う。
+  PySCF 版の画面。`gui.calculation_screen.CalculationScreen` の子クラスで、計算手法・基底関数の選択、分子軌道・原子電荷の表示、PySCF の呼び出し、表示する文面を持つ。計算の流れは `pyscf_backend/pipeline.py` に委譲する。構造最適化が未収束の場合は、完了の表示の代わりに警告を表示する（結果の表示とダウンロードは行う）。
+
+  - `OrbitalChargeViewer()`
+    - 引数: なし
+    - 戻り値: `widgets` を公開する部品
+    - 目的: 分子軌道と Mulliken 電荷の表示欄
+    - 呼出先: `OrbitalChargeViewer._on_mo_button_clicked`（コールバックとして登録）、`OrbitalChargeViewer._on_charge_button_clicked`（コールバックとして登録）、`OrbitalChargeViewer._on_labels_toggled`（コールバックとして登録）
+    - 呼出元: `PyscfScreen.create_result_widgets`
+    - 関連テスト: なし
+
+    - `reset()`
+      - 引数: なし
+      - 戻り値: なし
+      - 目的: 表示を消して操作を無効にする
+      - 呼出先: なし
+      - 呼出元: なし
+      - 関連テスト: なし
+
+    - `show(result)`
+      - 引数: PySCF 版の計算結果
+      - 戻り値: なし
+      - 目的: 分子軌道の一覧を作り、操作を有効にする。開殻分子では α スピンの軌道と注記を表示する
+      - 呼出先: `pyscf_backend.analysis_pyscf.orbital_choices`
+      - 呼出元: なし
+      - 関連テスト: なし
+
+    - `_on_mo_button_clicked(_)`
+      - 引数: ボタン（使わない）
+      - 戻り値: なし
+      - 目的: 選んだ分子軌道を表示する
+      - 呼出先: `pyscf_backend.visualizer_pyscf.render_orbital`
+      - 呼出元: `OrbitalChargeViewer.__init__`（コールバックとして登録）
+      - 関連テスト: なし
+
+    - `_on_charge_button_clicked(_)`
+      - 引数: ボタン（使わない）
+      - 戻り値: なし
+      - 目的: 電荷を計算して表と図を表示する
+      - 呼出先: `pyscf_backend.analysis_pyscf.compute_mulliken_charges`、`gui.plot_common.atomic_charges_table_html`、`OrbitalChargeViewer._render_charges`
+      - 呼出元: `OrbitalChargeViewer.__init__`（コールバックとして登録）
+      - 関連テスト: なし
+
+    - `_on_labels_toggled(change)`
+      - 引数: チェックボックスの変更
+      - 戻り値: なし
+      - 目的: ラベルの表示を切り替えて図を作り直す
+      - 呼出先: `OrbitalChargeViewer._render_charges`
+      - 呼出元: `OrbitalChargeViewer.__init__`（コールバックとして登録）
+      - 関連テスト: なし
+
+    - `_render_charges()`
+      - 引数: なし
+      - 戻り値: なし
+      - 目的: 原子電荷の図を表示する
+      - 呼出先: `gui.plot_common.render_charges`
+      - 呼出元: `OrbitalChargeViewer._on_charge_button_clicked`、`OrbitalChargeViewer._on_labels_toggled`
+      - 関連テスト: なし
+
+  - `PyscfScreen(defaults: dict, purposes: list, functionals: list, basis_items: list)`
+    - 引数: 設定と選択肢
+    - 戻り値: PySCF 版の画面
+    - 目的: 共通の画面に PySCF 固有の部分を定める。計算目的の選択は計算に使っていない
+    - 呼出先: なし
+    - 呼出元: `build_app`
+    - 関連テスト: なし
+
+    - `title_html()`
+      - 引数: なし
+      - 戻り値: 見出しの HTML
+      - 目的: PySCF 版の見出しを返す
+      - 呼出先: `common_backend.version.__version__`（定数）
+      - 呼出元: なし
+      - 関連テスト: なし
+
+    - `create_engine_widgets()`
+      - 引数: なし
+      - 戻り値: 計算目的・計算手法・基底関数の選択欄
+      - 目的: 入力欄を作る
+      - 呼出先: `gui.parts.dropdown_from_list`
+      - 呼出元: なし
+      - 関連テスト: なし
+
+    - `create_result_widgets()`
+      - 引数: なし
+      - 戻り値: 分子軌道・原子電荷の表示欄
+      - 目的: `OrbitalChargeViewer` を作る
+      - 呼出先: `OrbitalChargeViewer`
+      - 呼出元: なし
+      - 関連テスト: なし
+
+    - `reset_results()`
+      - 引数: なし
+      - 戻り値: なし
+      - 目的: 共通の表示に加えて、分子軌道・原子電荷の表示を消す
+      - 呼出先: なし
+      - 呼出元: なし
+      - 関連テスト: なし
+
+    - `run_calculation(structure, charge, multiplicity, filename)`
+      - 引数: 構造、電荷、多重度、ファイル名
+      - 戻り値: PySCF 版の計算結果
+      - 目的: 選択欄の条件で計算する
+      - 呼出先: `pyscf_backend.pipeline.CalculationSettings`、`pyscf_backend.pipeline.run_calculation`
+      - 呼出元: なし
+      - 関連テスト: なし
+
+    - `report_completion(result)`
+      - 引数: 計算結果
+      - 戻り値: なし
+      - 目的: 収束の有無に応じて表示する
+      - 呼出先: なし
+      - 呼出元: なし
+      - 関連テスト: なし
+
+    - `report_error(error)`
+      - 引数: 例外
+      - 戻り値: なし
+      - 目的: 入力・SCF・計算・予期しないエラーに分けて表示する
+      - 呼出先: `common_backend.io_reader.StructureError`（コールバックとして登録）、`pyscf_backend.engine.SCFConvergenceError`（コールバックとして登録）
+      - 呼出元: なし
+      - 関連テスト: なし
+
+    - `show_engine_results(result)`
+      - 引数: 計算結果
+      - 戻り値: なし
+      - 目的: 分子軌道・原子電荷の操作を有効にする
+      - 呼出先: なし
+      - 呼出元: なし
+      - 関連テスト: なし
+
+    - `extra_download_items(result)`
+      - 引数: 計算結果
+      - 戻り値: molden の項目
+      - 目的: molden ファイルを足す
+      - 呼出先: なし
+      - 呼出元: なし
+      - 関連テスト: なし
 
   - `build_app() -> ipywidgets.VBox`
     - 引数: なし
     - 戻り値: 完成した PySCF GUI
-    - 目的: YAML 設定から画面を構成し(「①」の直前に構造ビルダーを置く。`.inp` と構造ビルダーの電荷・多重度は入力欄に反映する)、実行ボタンで `pyscf_backend.pipeline.run_calculation` を呼び、結果を可視化・ダウンロードへ接続する。実行ボタンは、計算中は無効化して二重実行を防ぐ。計算の開始時に、前回の結果の表示（グラフ・振動アニメーション・分子軌道・原子電荷・ダウンロード）をすべて消す。構造最適化が未収束の場合は、完了の表示の代わりに警告を表示する（結果の表示とダウンロードは行う）
-    - 技術選定: GUI は薄いエントリーポイントに留め、再利用可能な画面部品・計算部品を分離する
-    - 呼出先: `common_backend.config_loader.load_yaml`、`common_backend.version.__version__`（定数）、`gui.parts.ChargeInput`、`gui.parts.MultiplicityInput`、`gui.builder_screen.ConditionSync`、`gui.builder_screen.StructurePreview`、`gui.parts.StructureFileInput`、`gui.builder_screen.ConditionSync.on_input_file`（コールバックとして登録）、`gui.builder_screen.StructurePreview.render_structure`（コールバックとして登録）、`gui.parts.StructureFileInput.set_file`、`gui.builder_screen.ConditionSync.apply_built`、`gui.builder_screen.BuilderPanel`、`gui.parts.dropdown_from_list`、`gui.parts.EnergyStructureViewer`、`gui.builder_screen.StructurePreview.render`（コールバックとして登録）、`gui.parts.VibrationViewer`、`gui.parts.DownloadPanel`、`gui.parts.EnergyStructureViewer.reset`、`gui.parts.VibrationViewer.reset`、`gui.parts.DownloadPanel.reset`、`pyscf_backend.analysis_pyscf.orbital_choices`、`pyscf_backend.visualizer_pyscf.render_orbital`、`gui.plot_common.render_charges`、`pyscf_backend.analysis_pyscf.compute_mulliken_charges`、`gui.plot_common.atomic_charges_table_html`、`gui.parts.ChargeInput.value`（属性として参照）、`gui.parts.MultiplicityInput.value`（属性として参照）、`gui.parts.StructureFileInput.read`、`gui.inputs.load_uploaded_structure`、`pyscf_backend.pipeline.CalculationSettings`、`pyscf_backend.pipeline.run_calculation`、`gui.parts.EnergyStructureViewer.show`、`gui.parts.VibrationViewer.setup`、`gui.parts.DownloadPanel.show`、`gui.outputs.xyz_download_items`、`gui.outputs.default_download_stem`、`common_backend.io_reader.StructureError`（例外の捕捉）、`pyscf_backend.engine.SCFConvergenceError`（例外の捕捉）
+    - 目的: YAML 設定を読み、`PyscfScreen` で画面を組み立てる
+    - 呼出先: `common_backend.config_loader.load_yaml`、`PyscfScreen`
     - 呼出元: `ColabApp.ipynb`
     - 関連テスト: なし
 
 - `uma_screen.py`
 
-  UMA 版アプリケーションの画面組み立て役。PySCF 版と同じ入力・グラフ・振動・ダウンロード部品を再利用し、UMA 固有のモデル選択を持つ。入力値の収集、アップロードされたファイルの読込みと検証、結果の表示、例外の利用者向けメッセージへの変換だけを行い、計算の流れは `uma_backend/uma_pipeline.py` に委譲する。
+  UMA 版の画面。`gui.calculation_screen.CalculationScreen` の子クラスで、UMA モデルの選択、UMA の呼び出し、表示する文面を持つ。計算の流れは `uma_backend/uma_pipeline.py` に委譲する。トークンは GUI で保持せず環境変数だけから読むため、ノートブック保存時の漏えいを避ける。構造最適化が未収束の場合は、完了の表示の代わりに警告を表示する。
+
+  - `UmaScreen(defaults: dict, models: list)`
+    - 引数: 設定とモデルの選択肢
+    - 戻り値: UMA 版の画面
+    - 目的: 共通の画面に UMA 固有の部分を定める
+    - 呼出先: なし
+    - 呼出元: `build_app`
+    - 関連テスト: なし
+
+    - `title_html()`
+      - 引数: なし
+      - 戻り値: 見出しの HTML
+      - 目的: UMA 版の見出しを返す
+      - 呼出先: `common_backend.version.__version__`（定数）
+      - 呼出元: なし
+      - 関連テスト: なし
+
+    - `create_engine_widgets()`
+      - 引数: なし
+      - 戻り値: モデルの選択欄
+      - 目的: 入力欄を作る
+      - 呼出先: `gui.parts.dropdown_from_list`
+      - 呼出元: なし
+      - 関連テスト: なし
+
+    - `energy_step_label(step_index, relative_energy_kcal, result)`
+      - 引数: ステップ番号、相対エネルギー、最適化の結果
+      - 戻り値: 見出しの文字列
+      - 目的: 力の最大値を添えた見出しを作る
+      - 呼出先: なし
+      - 呼出元: なし
+      - 関連テスト: なし
+
+    - `run_calculation(structure, charge, multiplicity, filename)`
+      - 引数: 構造、電荷、多重度、ファイル名
+      - 戻り値: UMA 版の計算結果
+      - 目的: 選択欄の条件で計算する
+      - 呼出先: `uma_backend.uma_pipeline.CalculationSettings`、`uma_backend.uma_pipeline.run_calculation`
+      - 呼出元: なし
+      - 関連テスト: なし
+
+    - `report_completion(result)`
+      - 引数: 計算結果
+      - 戻り値: なし
+      - 目的: 収束の有無に応じて表示する
+      - 呼出先: なし
+      - 呼出元: なし
+      - 関連テスト: なし
+
+    - `report_error(error)`
+      - 引数: 例外
+      - 戻り値: なし
+      - 目的: 入力・UMA の準備・ライブラリ・計算・予期しないエラーに分けて表示する
+      - 呼出先: `common_backend.io_reader.StructureError`（コールバックとして登録）、`uma_backend.uma_hf.UmaSetupError`（コールバックとして登録）
+      - 呼出元: なし
+      - 関連テスト: なし
+
+    - `extra_download_items(result)`
+      - 引数: 計算結果
+      - 戻り値: 計算ログの項目
+      - 目的: 計算ログを足す
+      - 呼出先: なし
+      - 呼出元: なし
+      - 関連テスト: なし
 
   - `build_app() -> ipywidgets.VBox`
     - 引数: なし
     - 戻り値: 完成した UMA GUI
-    - 目的: 実行ボタンで `uma_backend.uma_pipeline.run_calculation` を呼び、結果を可視化・ダウンロードへ接続する。実行ボタンは、計算中は無効化して二重実行を防ぐ。計算の開始時に、前回の結果の表示（グラフ・振動アニメーション・ダウンロード）をすべて消す。構造最適化が未収束の場合は、完了の表示の代わりに警告を表示する（結果の表示とダウンロードは行う）
-    - 技術選定: トークンは GUI で保持せず環境変数だけから読むため、ノートブック保存時の漏えいを避ける
-    - 呼出先: `common_backend.config_loader.load_yaml`、`common_backend.version.__version__`（定数）、`gui.parts.ChargeInput`、`gui.parts.MultiplicityInput`、`gui.builder_screen.ConditionSync`、`gui.builder_screen.StructurePreview`、`gui.parts.StructureFileInput`、`gui.builder_screen.ConditionSync.on_input_file`（コールバックとして登録）、`gui.builder_screen.StructurePreview.render_structure`（コールバックとして登録）、`gui.parts.StructureFileInput.set_file`、`gui.builder_screen.ConditionSync.apply_built`、`gui.builder_screen.BuilderPanel`、`gui.parts.dropdown_from_list`、`gui.parts.EnergyStructureViewer`、`gui.builder_screen.StructurePreview.render`（コールバックとして登録）、`gui.parts.VibrationViewer`、`gui.parts.DownloadPanel`、`gui.parts.EnergyStructureViewer.reset`、`gui.parts.VibrationViewer.reset`、`gui.parts.DownloadPanel.reset`、`gui.parts.ChargeInput.value`（属性として参照）、`gui.parts.MultiplicityInput.value`（属性として参照）、`gui.parts.StructureFileInput.read`、`gui.inputs.load_uploaded_structure`、`uma_backend.uma_pipeline.CalculationSettings`、`uma_backend.uma_pipeline.run_calculation`、`gui.parts.EnergyStructureViewer.show`、`gui.parts.VibrationViewer.setup`、`gui.parts.DownloadPanel.show`、`gui.outputs.xyz_download_items`、`gui.outputs.default_download_stem`、`common_backend.io_reader.StructureError`（例外の捕捉）、`uma_backend.uma_hf.UmaSetupError`（例外の捕捉）
+    - 目的: YAML 設定を読み、`UmaScreen` で画面を組み立てる
+    - 呼出先: `UmaScreen`、`common_backend.config_loader.load_yaml`
     - 呼出元: `ColabApp_UMA.ipynb`
     - 関連テスト: なし
 
@@ -2676,7 +3060,7 @@ PySCF を計算エンジンとする ab initio 計算パッケージ。`common_b
   - `SCFConvergenceError(RuntimeError)`
     - 目的: 再試行後にも SCF が収束しない場合の利用者向け例外
     - 呼出先: なし
-    - 呼出元: `gui.pyscf_screen.build_app`（例外の捕捉）、`run_scf`
+    - 呼出元: `gui.pyscf_screen.PyscfScreen.report_error`（コールバックとして登録）、`run_scf`
     - 関連テスト: `tests/test_engine.py`、`tests/test_pyscf_screen.py`
 
   - `_load_functional(functional_key: str) -> dict`
@@ -2854,7 +3238,7 @@ PySCF を計算エンジンとする ab initio 計算パッケージ。`common_b
     - 目的: 軌道 0 番から「内殻軌道数＋価電子殻の軌道数」番目まで（電子が入っているすべての軌道を含む）を一覧にし、表示名を「軌道n番」とする。閉殻は HOMO・LUMO に「(HOMO)」「(LUMO)」を付け（縮退する軌道すべてに付ける）、開殻は電子が 1 個だけ入っている軌道に「(SOMO)」を付ける。表示名の末尾に軌道エネルギーを eV で併記し（例: 「軌道4番(HOMO)  -13.61 eV」。開殻は α 軌道のエネルギー）、選択肢はエネルギーの低い軌道ほど下に並べる（軌道番号の大きい順）。既定は、電子が入っている（α スピンの）軌道のうち最も高いもの
     - 技術選定: 開殻（UHF/UKS）の `mo_occ`・`mo_energy` は 2 行の配列で保持されるため、α スピンの軌道を基準にする。最外殻の空軌道は軌道の数で近似する
     - 呼出先: `DEGENERACY_TOLERANCE_HARTREE`（定数）、`_occupations`、`valence_space_size`、`common_backend.energy.HARTREE_TO_EV`（定数）、`OrbitalChoices`
-    - 呼出元: `gui.pyscf_screen.build_app`
+    - 呼出元: `gui.pyscf_screen.OrbitalChargeViewer.show`
     - 関連テスト: `tests/test_analysis_pyscf.py`
 
   - `compute_mulliken_charges(mol, mf) -> list[tuple[str, float]]`
@@ -2862,7 +3246,7 @@ PySCF を計算エンジンとする ab initio 計算パッケージ。`common_b
     - 戻り値: 元素記号と Mulliken 電荷
     - 目的: 原子電荷表と色分け表示の基礎データを得る
     - 呼出先: なし
-    - 呼出元: `gui.pyscf_screen.build_app`
+    - 呼出元: `gui.pyscf_screen.OrbitalChargeViewer._on_charge_button_clicked`
     - 関連テスト: `tests/test_analysis_pyscf.py`
 
 - `pipeline.py`
@@ -2872,7 +3256,7 @@ PySCF を計算エンジンとする ab initio 計算パッケージ。`common_b
   - `CalculationSettings(charge: int, multiplicity: int, functional_key: str, basis_key: str, do_frequency: bool = True, try_gpu: bool | None = None)`
     - 目的: 利用者が指定する計算条件を保持する。`try_gpu` が `None` のときは、GPU ランタイムかどうかを自動で判定する
     - 呼出先: なし
-    - 呼出元: `gui.pyscf_screen.build_app`
+    - 呼出元: `gui.pyscf_screen.PyscfScreen.run_calculation`
     - 関連テスト: `tests/test_pipeline.py`
 
   - `CalculationResult(structure, opt_result, final_mol, mf_final, freq_result, final_symbols, final_coords, out_dir, final_xyz_path, traj_xyz_path, molden_path, total_seconds)`
@@ -2896,7 +3280,7 @@ PySCF を計算エンジンとする ab initio 計算パッケージ。`common_b
     - 技術選定: 計算の流れを画面から分け、PySCF や Colab なしで、段階の呼出し順序と受渡しを単体テストできるようにする
     - 例外: 遷移金属を含む構造は `io_reader.StructureError`、SCF 不収束は `engine.SCFConvergenceError`、構造最適化の計算の失敗は `RuntimeError`。構造最適化の未収束は例外にせず、警告を `log` に渡し、xyz のコメントを「NOT CONVERGED structure」にして後続の処理を続ける
     - 呼出先: `common_backend.runtime.nvidia_gpu_detected`、`pyscf_backend.engine.contains_transition_metal`、`common_backend.io_reader.StructureError`、`pyscf_backend.engine.build_mole`、`pyscf_backend.optimize.run_geometry_optimization`、`pyscf_backend.engine.build_scf`、`pyscf_backend.engine.run_scf`、`pyscf_backend.freq.run_frequency_analysis`、`_log_thermochemistry`、`common_backend.version.__version__`（定数）、`common_backend.writer_xyz.write_optimization_outputs`、`pyscf_backend.writer_molden.write_molden`、`CalculationResult`
-    - 呼出元: `gui.pyscf_screen.build_app`
+    - 呼出元: `gui.pyscf_screen.PyscfScreen.run_calculation`
     - 関連テスト: `tests/test_pipeline.py`
 
 - `visualizer_pyscf.py`
@@ -2917,7 +3301,7 @@ PySCF を計算エンジンとする ab initio 計算パッケージ。`common_b
     - 目的: MO を可視化する
     - 技術選定: PySCF cube 出力を py3Dmol へ渡す
     - 呼出先: `_mo_coeff_for_cube`、`common_backend.cube.max_abs_value`
-    - 呼出元: `gui.pyscf_screen.build_app`
+    - 呼出元: `gui.pyscf_screen.OrbitalChargeViewer._on_mo_button_clicked`
     - 関連テスト: `tests/test_pyscf_screen.py`、`tests/test_visualizer.py`
 
 - `writer_molden.py`
@@ -3060,7 +3444,7 @@ FAIR-Chem/UMA を計算エンジンとする機械学習ポテンシャル用パ
   - `UmaSetupError(RuntimeError)`
     - 目的: Hugging Face 認証、アクセス権、ライブラリ未導入など、UMA を使うための準備の問題に関する利用者向け例外。`uma_engine.py` からは再エクスポートせず、利用側は `uma_hf.UmaSetupError` と書く
     - 呼出先: なし
-    - 呼出元: `ColabApp_UMA.ipynb`（例外の捕捉）、`gui.uma_screen.build_app`（例外の捕捉）、`uma_backend.uma_engine.load_predictor`、`check_model_access`、`login_from_environment`、`login_with_token`
+    - 呼出元: `ColabApp_UMA.ipynb`（例外の捕捉）、`gui.uma_screen.UmaScreen.report_error`（コールバックとして登録）、`uma_backend.uma_engine.load_predictor`、`check_model_access`、`login_from_environment`、`login_with_token`
     - 関連テスト: `tests/test_uma_engine.py`、`tests/test_uma_hf.py`、`tests/test_uma_pipeline.py`、`tests/test_uma_screen.py`
 
   - `login_with_token(token: str) -> None`
@@ -3145,7 +3529,7 @@ FAIR-Chem/UMA を計算エンジンとする機械学習ポテンシャル用パ
   - `CalculationSettings(charge: int, multiplicity: int, model_key: str, do_frequency: bool = True, input_filename: str = "")`
     - 目的: 利用者が指定する計算条件を保持する。`input_filename` は計算ログに記載する
     - 呼出先: なし
-    - 呼出元: `gui.uma_screen.build_app`
+    - 呼出元: `gui.uma_screen.UmaScreen.run_calculation`
     - 関連テスト: `tests/test_uma_pipeline.py`
 
   - `CalculationResult(structure, opt_result, freq_result, final_symbols, final_coords, device_label, out_dir, final_xyz_path, traj_xyz_path, log_path, total_seconds)`
@@ -3161,7 +3545,7 @@ FAIR-Chem/UMA を計算エンジンとする機械学習ポテンシャル用パ
     - 技術選定: 計算の流れを画面から分け、UMA・fairchem・Colab なしで、段階の呼出し順序と受渡しを単体テストできるようにする
     - 例外: トークン・アクセス権・ライブラリ未導入は `uma_hf.UmaSetupError`、ライブラリを読み込めない場合は `ImportError`、設定の誤りは `ValueError`
     - 呼出先: `uma_backend.uma_hf.check_model_access`、`common_backend.runtime.torch_cuda_available`、`uma_backend.uma_engine.describe_device`、`uma_backend.uma_engine.load_predictor`、`uma_backend.uma_engine.make_calculator`、`uma_backend.uma_engine.build_atoms`、`uma_backend.uma_optimize.run_geometry_optimization`、`uma_backend.uma_freq.run_frequency_analysis`、`common_backend.version.__version__`（定数）、`common_backend.writer_xyz.write_optimization_outputs`、`uma_backend.uma_report.build_log_text`、`CalculationResult`、`common_backend.vibration.FrequencyResult.n_imaginary`、`uma_backend.uma_optimize.OptimizationResult.final_fmax`
-    - 呼出元: `gui.uma_screen.build_app`
+    - 呼出元: `gui.uma_screen.UmaScreen.run_calculation`
     - 関連テスト: `tests/test_uma_pipeline.py`
 
 - `uma_report.py`

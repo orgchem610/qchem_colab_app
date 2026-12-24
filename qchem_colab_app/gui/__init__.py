@@ -13,6 +13,7 @@ qchem_colab_app.gui
     各画面(計算エンジンのパッケージを呼び出す):
         pyscf_screen.py   PySCF版の画面
         uma_screen.py     UMA版の画面
+        calculation_screen.py  上の2画面に共通する組み立てと実行の手順(基底クラス)
     計算の画面の中に置く画面:
         builder_screen.py 構造ビルダー(分子の組み立て・inputファイルの作成)
 

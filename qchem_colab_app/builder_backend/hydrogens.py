@@ -43,7 +43,7 @@ def _perpendicular(axis, hint=None):
     return (1.0, 0.0, 0.0)
 
 
-def _outer_electrons(symbol):
+def outer_electrons(symbol):
     """典型元素の最外殻電子の数。"""
     number = elements.ATOMIC_NUMBERS[symbol]
     base = next(n for n in _NOBLE_GAS_NUMBERS if number > n)
@@ -140,7 +140,7 @@ def adjust(mol, atoms, reposition=()):
             if beyond:
                 reference = _add(coords[beyond[0]], coords[others[0]], -1)
         total = bond_sum + wanted
-        lone_pairs = max(0, (_outer_electrons(symbols[i]) - charge - total) // 2)
+        lone_pairs = max(0, (outer_electrons(symbols[i]) - charge - total) // 2)
         steric = len(others) + wanted + lone_pairs
         # もとの水素原子の向きを、できるだけ保つ
         old = [v for v in (_unit(_add(coords[j], coords[i], -1)) for j in hydrogens) if v]

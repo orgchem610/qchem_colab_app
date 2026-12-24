@@ -50,7 +50,7 @@ def _ideal_angle(mol, graph, atom, aromatic_atoms):
     if 2 in orders or atom in aromatic_atoms:
         return 120.0
     symbol, charge = mol.symbols[atom], mol.formal_charges[atom]
-    lone = max(0, (hydrogens._outer_electrons(symbol) - charge - sum(orders)) // 2)
+    lone = max(0, (hydrogens.outer_electrons(symbol) - charge - sum(orders)) // 2)
     steric = degree + lone
     if symbol == "N" and steric == 4 and any(
             o == 2 for n in graph[atom] for o in (graph[n][m]["order"] for m in graph[n])):
