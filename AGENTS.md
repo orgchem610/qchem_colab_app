@@ -2626,7 +2626,7 @@ GPU割り当てを消費しないよう、「ハードウェアアクセラレ�
   - `EnergyStructureViewer(callback_prefix: str = "qchem_plot", step_label = None, structure_renderer = None)`
     - 引数: Colab コールバック接頭辞、任意の構造表示ラベル生成関数、任意の構造表示を作る関数（元素記号、Å 座標から view を作る）
     - 戻り値: `widget` 属性でグラフ、スライダー、3D 表示を公開する部品
-    - 目的: エネルギー点、スライダー、対応構造を同期する。構造表示は `structure_renderer` で作る（画面は、原子を選択でき、結合長・結合角・二面角を表示する `gui.builder_screen.StructurePreview.render` を渡す。省略すると、原子を選択できない `plot_common.render_single_structure`）。表示する構造を切り替えると、表示が作り直されるため、原子の選択も解除される
+    - 目的: エネルギー点、スライダー、対応構造を同期する。配置は、左に構造（幅 510px）、右にグラフ（480×400）とスライダーで、画面の幅が足りないときは上下に折り返す。構造表示は `structure_renderer` で作る（画面は、原子を選択でき、結合長・結合角・二面角を表示する `gui.builder_screen.StructurePreview.render` を渡す。省略すると、原子を選択できない `plot_common.render_single_structure`）。表示する構造を切り替えると、表示が作り直されるため、原子の選択も解除される
     - 技術選定: SVG のクリック連携とスライダーの双方を提供し、通信失敗時も構造選択を可能にする。原子の選択と数値の表示は、渡された表示が行う（`gui/parts.py` は `builder_backend` を呼び出せないため、結合の推定を含む表示は、呼び出し側から渡す）。
     - 呼出先: `default_step_label`（コールバックとして登録）、`EnergyStructureViewer._on_slider_changed`（コールバックとして登録）、`gui.colab_widgets.register_callback`、`EnergyStructureViewer._on_plot_clicked`（コールバックとして登録）
     - 呼出元: `gui.calculation_screen.CalculationScreen._build_result_box`

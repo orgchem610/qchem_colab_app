@@ -11,6 +11,7 @@ ipywidgets・Google Colab・py3Dmolの代わりに、tests/fake_gui_env.py の�
 
 import base64
 import contextlib
+import importlib.util
 import io
 import os
 import re
@@ -633,6 +634,19 @@ class TestMultiplicitySetValue(unittest.TestCase):
             multiplicity = parts.MultiplicityInput()
         multiplicity.set_value("3")
         self.assertEqual((multiplicity.value, multiplicity.widget.value), (3, 3))
+
+
+@unittest.skipUnless(importlib.util.find_spec("ipywidgets"), "ipywidgetsがないためスキップ")
+class TestEnergyViewerLayout(unittest.TestCase):
+    def test_structure_is_on_the_left_of_the_plot_and_the_slider(self):
+        from qchem_colab_app.gui import parts
+
+        viewer = parts.EnergyStructureViewer()
+        row = viewer.widget.children[-1]
+        structure_column, plot_column = row.children
+        self.assertEqual(row.layout.flex_flow, "row wrap")
+        self.assertEqual(structure_column.children, (viewer.step_view_output,))
+        self.assertEqual(plot_column.children, (viewer.energy_output, viewer.plot_status, viewer.slider))
 
 
 if __name__ == "__main__":
