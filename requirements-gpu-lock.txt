@@ -1,0 +1,3 @@
+cupy-cuda12x==14.3.0
+gpu4pyscf-cuda12x==1.9.4
+gpu4pyscf-libxc-cuda12x==0.9.0

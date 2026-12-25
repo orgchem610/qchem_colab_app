@@ -8,4 +8,4 @@ common_backend.version
 新しいタグを打つ前に更新するのは、このファイルと README.md 冒頭の「現在のバージョン」の2か所。
 """
 
-__version__ = "1.0.1"
+__version__ = "1.0.2"

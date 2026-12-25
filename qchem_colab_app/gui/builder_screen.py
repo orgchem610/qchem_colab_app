@@ -15,7 +15,7 @@ import os
 import tempfile
 
 import ipywidgets as widgets
-from IPython.display import display, clear_output, JSON
+from IPython.display import clear_output, JSON
 
 from qchem_colab_app.builder_backend import molecule, session
 from qchem_colab_app.common_backend import (config_loader, elements, gamess_input, io_reader,
@@ -74,7 +74,7 @@ class ConditionSync:
 
     def _set(self, charge, multiplicity):
         self._charge_input.set_value(charge)
-        self._mult_input.widget.value = multiplicity
+        self._mult_input.set_value(multiplicity)
 
     def on_input_file(self, content, filename):
         """利用者がファイルを選んだときに呼ぶ(parts.StructureFileInput の on_received に渡す)。"""
@@ -185,7 +185,7 @@ class BuilderPanel:
         multiplicity = molecule.matching_multiplicity(mol.symbols, mol.charge, mol.multiplicity)
         self._session.set_charge_and_multiplicity(mol.charge, multiplicity)
         self.charge_input.set_value(mol.charge)
-        self.mult_input.widget.value = multiplicity
+        self.mult_input.set_value(multiplicity)
 
     # --- ファイルの読み込みと編集操作 ---------------------------------------------
 

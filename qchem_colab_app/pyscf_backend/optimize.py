@@ -9,15 +9,10 @@ PySCF の geomeTRIC 連携(pyscf.geomopt.geometric_solver)を用いた構造最�
 広く使われている実装方式であるため。「振動数計算までの合計時間の計測」を
 実運用に近い条件で行うという目的にも合致する。
 
-【実装上の注意】(初回実行時に確認していただきたい点)
-pyscf.geomopt.geometric_solver.optimize() の callback に渡される辞書(envs)の
-キー名は、PySCFのバージョンによって細部が異なる可能性がある。
-本開発環境ではネットワーク制限のためPySCFを実際にインストールして
-動作確認することができなかったため、_make_callback() は複数の候補キー名を
-試す作りにしてあるが、実際のColab環境で最初に実行した際、
-「最適化ステップ数」に対して「記録されたエネルギー履歴の数」が
-明らかに少ない(例:1点しかない)場合は、このファイルの _make_callback()
-内のキー名(envs.get(...)の引数)を調整する必要がある可能性が高い。
+【実装上の注意】
+geometric_solver.kernel() の callback に渡される辞書(envs)のキー名は、PySCFの版によって
+異なる可能性があるため、_make_callback() は複数の候補を試す。記録されたエネルギーの点数が
+最適化ステップ数より明らかに少ない場合は、_make_callback() のキー名を確認する。
 """
 
 import time
@@ -28,6 +23,8 @@ from qchem_colab_app.common_backend import optimization
 
 class OptimizationResult(optimization.OptimizationResult):
     """PySCF版の構造最適化の結果。共通の項目に、PySCF・GPUの項目を足す。
+
+    converged が False のとき、mol_final は最適化の途中(最大ステップ数に達した時点)の構造。
 
     mol_final   : 最適化後の構造の pyscf Mole
     used_gpu    : GPU4PySCFで最適化したか
@@ -79,8 +76,13 @@ def _make_callback(result: "OptimizationResult"):
 
 
 def run_geometry_optimization(mol, functional_key: str, defaults: dict, try_gpu: bool = True) -> "OptimizationResult":
-    """構造最適化を実行し、エネルギー・座標の履歴と所要時間を記録して返す。"""
-    from pyscf.geomopt.geometric_solver import optimize
+    """構造最適化を実行し、エネルギー・座標の履歴と所要時間を記録して返す。
+
+    最大ステップ数の範囲で収束しなかった場合は、例外を送出せず、converged が False の結果を返す。
+    計算自体が失敗した場合は、RuntimeError を送出する。
+    """
+    # geometric_solver.optimize() は未収束でも構造だけを返すため、収束の成否も返す kernel() を使う
+    from pyscf.geomopt.geometric_solver import kernel
     from qchem_colab_app.pyscf_backend import engine
 
     result = OptimizationResult()
@@ -95,27 +97,22 @@ def run_geometry_optimization(mol, functional_key: str, defaults: dict, try_gpu:
 
     t0 = time.perf_counter()
     try:
-        try:
-            # convergence_set は geomeTRIC 側の収束基準プリセット("GAU"など)。
-            # PySCFのバージョンによってはこのキーワード引数を受け付けない
-            # 場合があるため、まず渡してみて失敗したら外して再試行する。
-            mol_final = optimize(
-                mf, maxsteps=opt_cfg["max_cycle"],
-                convergence_set=opt_cfg.get("convergence_set", "GAU"),
-                callback=callback,
-            )
-        except TypeError:
-            mol_final = optimize(mf, maxsteps=opt_cfg["max_cycle"], callback=callback)
-        result.converged = True
+        # convergence_set は geomeTRIC の収束基準のプリセット("GAU"など)
+        converged, mol_final = kernel(
+            mf, maxsteps=opt_cfg["max_cycle"],
+            convergence_set=opt_cfg.get("convergence_set", "GAU"),
+            callback=callback,
+        )
     except Exception as e:
         raise RuntimeError(
-            "構造最適化が収束しませんでした。\n"
+            "構造最適化の計算中にエラーが発生しました。\n"
             f"(内部エラー: {e})\n"
             "考えられる対策:\n"
             "  ・初期構造を見直す(明らかにおかしい結合長・結合角がないか)\n"
-            "  ・電荷・スピン多重度の設定を見直す\n"
-            "  ・config/defaults.yaml の geometry_optimization.max_cycle を増やす"
+            "  ・電荷・スピン多重度の設定を見直す"
+            + ("\n  ・GPUに関するエラーの場合は、ランタイムのタイプをCPUに変更して実行する" if used_gpu else "")
         ) from e
+    result.converged = bool(converged)
     result.elapsed_seconds = time.perf_counter() - t0
     result.mol_final = mol_final
 

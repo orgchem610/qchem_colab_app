@@ -10,6 +10,7 @@ __pycache__/
 
 requirements-lock.txt
 requirements-uma-lock.txt
+requirements-gpu-lock.txt
 
 .venv/
 .venv.bak/

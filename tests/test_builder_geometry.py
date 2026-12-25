@@ -343,5 +343,19 @@ class TestBuilderDescriptions(unittest.TestCase):
             self.assertNotIn("モード", line)
 
 
+class TestMeasureInRing(unittest.TestCase):
+    def test_angle_of_ring_atoms_moves_only_the_atom_and_its_substituent(self):
+        mol = _ring("benzene").molecule
+        neighbors = {i: [b if a == i else a for a, b, _ in mol.bonds if i in (a, b)] for i in range(len(mol.symbols))}
+        first = mol.symbols.index("C")
+        second = next(n for n in neighbors[first] if mol.symbols[n] == "C")
+        third = next(n for n in neighbors[second] if mol.symbols[n] == "C" and n != first)
+        hydrogen = next(n for n in neighbors[first] if mol.symbols[n] == "H")
+        new = measure.set_value(mol, [first], [second, third], 115.0)
+        self.assertAlmostEqual(measure.measure(new, [first], [second, third])[1], 115.0, places=6)
+        moved = {i for i in range(len(mol.symbols)) if math.dist(mol.coords[i], new.coords[i]) > 1e-8}
+        self.assertEqual(moved, {first, hydrogen})
+
+
 if __name__ == "__main__":
     unittest.main()

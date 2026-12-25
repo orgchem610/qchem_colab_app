@@ -1,7 +1,7 @@
 """
 tests/test_gui_parts.py
 -----------------------
-qchem_colab_app/gui/parts.py(PySCF版 gui/pyscf_calc.py とUMA版 gui/uma_calc.py で共通の画面部品)の単体テスト。
+qchem_colab_app/gui/parts.py(PySCF版 gui/pyscf_screen.py とUMA版 gui/uma_screen.py で共通の画面部品)の単体テスト。
 電荷の入力部品(ChargeInput)も、ここで確認する。
 
 ipywidgets・Google Colab・py3Dmolの代わりに、tests/fake_gui_env.py の簡易な代用品を使う。
@@ -11,12 +11,14 @@ ipywidgets・Google Colab・py3Dmolの代わりに、tests/fake_gui_env.py の�
 
 import base64
 import contextlib
+import importlib.util
 import io
 import os
 import re
 import sys
 import tempfile
 import unittest
+from types import SimpleNamespace
 from unittest import mock
 
 sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..")))
@@ -621,6 +623,30 @@ class TestDropdownFromList(_Base):
         dd = self.gp.dropdown_from_list([{"label": "HF", "key": "hf"}, {"label": "B3LYP", "key": "b3lyp"}], "計算手法")
         self.assertEqual(dd.options, [("HF", "hf"), ("B3LYP", "b3lyp")])
         self.assertEqual(dd.value, "hf")
+
+
+class TestMultiplicitySetValue(unittest.TestCase):
+    def test_value_is_written_to_the_widget_as_an_integer(self):
+        import ipywidgets as widgets
+        from qchem_colab_app.gui import parts
+
+        with mock.patch.object(widgets, "IntText", lambda value, **kwargs: SimpleNamespace(value=value)):
+            multiplicity = parts.MultiplicityInput()
+        multiplicity.set_value("3")
+        self.assertEqual((multiplicity.value, multiplicity.widget.value), (3, 3))
+
+
+@unittest.skipUnless(importlib.util.find_spec("ipywidgets"), "ipywidgetsがないためスキップ")
+class TestEnergyViewerLayout(unittest.TestCase):
+    def test_structure_is_on_the_left_of_the_plot_and_the_slider(self):
+        from qchem_colab_app.gui import parts
+
+        viewer = parts.EnergyStructureViewer()
+        row = viewer.widget.children[-1]
+        structure_column, plot_column = row.children
+        self.assertEqual(row.layout.flex_flow, "row wrap")
+        self.assertEqual(structure_column.children, (viewer.step_view_output,))
+        self.assertEqual(plot_column.children, (viewer.energy_output, viewer.plot_status, viewer.slider))
 
 
 if __name__ == "__main__":

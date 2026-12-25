@@ -18,13 +18,13 @@ def _element(symbol):
     return symbol
 
 
-def _index(mol, index):
+def checked_atom_index(mol, index):
     if not isinstance(index, int) or not 0 <= index < len(mol.symbols):
         raise ValueError(f"原子の番号が範囲外です: {index}")
     return index
 
 
-def _vector(values):
+def checked_vector(values):
     vector = tuple(float(v) for v in values)
     if len(vector) != 3 or not all(math.isfinite(v) for v in vector):
         raise ValueError("座標は、3個の有限の数値で指定してください。")
@@ -34,7 +34,7 @@ def _vector(values):
 def add_atom(mol, element, position):
     """原子を1個追加する(結合は作らない)。"""
     return replace(mol, symbols=mol.symbols + (_element(element),),
-                   coords=mol.coords + (_vector(position),))
+                   coords=mol.coords + (checked_vector(position),))
 
 
 def replace_element(mol, index, element):
@@ -44,7 +44,7 @@ def replace_element(mol, index, element):
     (水素を炭素に置き換えたとき等に、結合が短いまま残らないようにする)。それ以外の座標は変えない。
     """
     symbols = list(mol.symbols)
-    symbols[_index(mol, index)] = _element(element)
+    symbols[checked_atom_index(mol, index)] = _element(element)
     if symbols[index] == mol.symbols[index]:
         return mol
     formal = list(mol.formal_charges)
@@ -64,7 +64,7 @@ def replace_element(mol, index, element):
 
 def set_bond(mol, first, second, order):
     """2原子の間の結合を、指定の次数にする(結合がなければ追加する)。"""
-    i, j = sorted((_index(mol, first), _index(mol, second)))
+    i, j = sorted((checked_atom_index(mol, first), checked_atom_index(mol, second)))
     if order not in (1, 2, 3):
         raise ValueError(f"結合次数は1・2・3で指定してください: {order}")
     if i == j or (i, j, order) in mol.bonds:
@@ -75,7 +75,7 @@ def set_bond(mol, first, second, order):
 
 def change_charge(mol, index, delta):
     """原子の形式電荷と、分子全体の電荷を、delta(+1か-1)だけ変える。"""
-    _index(mol, index)
+    checked_atom_index(mol, index)
     if delta not in (1, -1):
         raise ValueError(f"電荷の増減は+1か-1で指定してください: {delta}")
     formal = list(mol.formal_charges)
@@ -87,7 +87,7 @@ def change_charge(mol, index, delta):
 
 def add_bond(mol, first, second):
     """2原子の間に単結合を追加する。すでに結合があれば、何も変えない。"""
-    i, j = sorted((_index(mol, first), _index(mol, second)))
+    i, j = sorted((checked_atom_index(mol, first), checked_atom_index(mol, second)))
     if i == j or any(bond[:2] == (i, j) for bond in mol.bonds):
         return mol
     return replace(mol, bonds=mol.bonds + ((i, j, 1),))
@@ -95,15 +95,15 @@ def add_bond(mol, first, second):
 
 def add_atom_bonded_at(mol, anchor, element, position):
     """指定の位置に原子を追加し、anchor の原子と結合させる。"""
-    _index(mol, anchor)
+    checked_atom_index(mol, anchor)
     added = add_atom(mol, element, position)
     return add_bond(added, anchor, len(mol.symbols))
 
 
 def add_bonded_atom(mol, anchor, element, direction):
     """anchor の原子から direction の向きに、共有結合半径の和だけ離して原子を追加し、結合させる。"""
-    origin = mol.coords[_index(mol, anchor)]
-    vector = _vector(direction)
+    origin = mol.coords[checked_atom_index(mol, anchor)]
+    vector = checked_vector(direction)
     norm = math.hypot(*vector)
     if norm < 1e-6:
         raise ValueError("結合を伸ばす向きを決められません。")
@@ -117,8 +117,8 @@ def delete(mol, atoms=(), bonds=()):
 
     atoms は原子の番号、bonds は(原子番号, 原子番号)の組。
     """
-    removed_atoms = {_index(mol, i) for i in atoms}
-    removed_bonds = {tuple(sorted((_index(mol, i), _index(mol, j)))) for i, j in bonds}
+    removed_atoms = {checked_atom_index(mol, i) for i in atoms}
+    removed_bonds = {tuple(sorted((checked_atom_index(mol, i), checked_atom_index(mol, j)))) for i, j in bonds}
     kept = [i for i in range(len(mol.symbols)) if i not in removed_atoms]
     new_index = {old: new for new, old in enumerate(kept)}
     return replace(
@@ -134,7 +134,7 @@ def delete(mol, atoms=(), bonds=()):
 
 def swap_labels(mol, first, second):
     """2原子の番号(入力ファイルでの順番)を入れ替える。原子の位置と結合は変えない。"""
-    i, j = _index(mol, first), _index(mol, second)
+    i, j = checked_atom_index(mol, first), checked_atom_index(mol, second)
     order = list(range(len(mol.symbols)))
     order[i], order[j] = j, i
     return replace(
@@ -171,8 +171,8 @@ def relabel(mol, labels):
 
 def translate(mol, atoms, vector):
     """指定した原子を平行移動する。"""
-    moved = {_index(mol, i) for i in atoms}
-    shift = _vector(vector)
+    moved = {checked_atom_index(mol, i) for i in atoms}
+    shift = checked_vector(vector)
     return replace(mol, coords=tuple(
         tuple(c + s for c, s in zip(position, shift)) if i in moved else position
         for i, position in enumerate(mol.coords)))

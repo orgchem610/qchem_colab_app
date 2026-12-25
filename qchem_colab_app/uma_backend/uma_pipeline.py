@@ -144,7 +144,8 @@ def run_calculation(structure, settings, defaults, log=print):
     log(f"\n=== 合計所要時間({label}): {total_seconds:.1f} 秒 ===")
 
     out_dir = tempfile.mkdtemp(prefix="qchem_uma_output_")
-    xyz_comment = (f"Optimized by qchem_colab_app UMA "
+    status = "Optimized" if opt_result.converged else "NOT CONVERGED structure"
+    xyz_comment = (f"{status} by qchem_colab_app UMA "
                    f"(v{version.__version__}, {model_key}, {task_name})")
     final_xyz_path, traj_xyz_path = writer_xyz.write_optimization_outputs(
         out_dir, final_symbols, final_coords, xyz_comment, opt_result)

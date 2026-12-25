@@ -43,7 +43,7 @@ def _reach(adjacency, starts, blocked=(), cut=()):
 def resolve(mol, group, others):
     """選び方を検査して、グループの基準の原子を返す(others が空なら None)。"""
     for index in (*group, *others):
-        editing._index(mol, index)
+        editing.checked_atom_index(mol, index)
     if not group or len(others) > 3 or len(set(others)) != len(others) or set(group) & set(others):
         raise ValueError("原子は、重複せずに4個(グループと原子3個)まで選べます。")
     if not others:

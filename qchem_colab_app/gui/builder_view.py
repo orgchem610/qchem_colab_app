@@ -96,7 +96,7 @@ def measure_selection_response(coords, indices):
 def _view(config, width, height):
     import py3Dmol
 
-    config = {**config, "baseStyle": plot_common._BASE_STYLE, "selectedStyle": plot_common._SELECTED_STYLE}
+    config = {**config, "baseStyle": plot_common.BASE_STYLE, "selectedStyle": plot_common.SELECTED_STYLE}
     with open(_SCRIPT_PATH, "r", encoding="utf-8") as f:
         script = f.read()
     view = py3Dmol.view(width=width, height=height)
