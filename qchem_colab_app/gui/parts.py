@@ -293,10 +293,17 @@ def default_step_label(step_index, relative_energy_kcal, result):
     return f"ステップ {step_index}: 相対エネルギー {relative_energy_kcal:+.2f} kcal/mol"
 
 
+# 「エネルギー収束」の配置。左に構造(表示の幅は500px)、右にグラフとスライダーを置く。
+# 画面の幅が足りないときは、グラフとスライダーを構造の下に折り返す。
+_STRUCTURE_COLUMN_WIDTH = "510px"
+_PLOT_COLUMN_FLEX = "1 1 420px"
+_PLOT_SIZE = {"width": 480, "height": 400}   # 高さは構造の表示に合わせる
+
+
 class EnergyStructureViewer:
     """エネルギー収束グラフ(点をクリックできるSVG)・スライダー・構造表示をまとめた部品。
 
-    グラフの点をクリックするとその点の構造が下に表示される(Colab以外ではクリックは効かず、
+    構造を左に、グラフとスライダーを右に並べる。グラフの点をクリックするとその点の構造が左に表示される(Colab以外ではクリックは効かず、
     スライダーで切り替える)。選択中の点は赤い菱形で強調される。
 
     構造表示は、structure_renderer(元素記号のリスト, 座標[Å]のリスト) -> view で作る。画面(pyscf_screen・uma_screen)が、
@@ -320,21 +327,29 @@ class EnergyStructureViewer:
         self.plot_status = widgets.HTML()  # クリック処理でPython側に問題が起きたときのメッセージ用
         self.slider = widgets.IntSlider(
             description="ステップ", min=0, max=0, value=0, disabled=True,
-            style={"description_width": "70px"}, layout=widgets.Layout(width="420px"),
+            style={"description_width": "70px"}, layout=widgets.Layout(width="100%", max_width="480px"),
         )
         self.step_view_output = widgets.Output()
         self.slider.observe(self._on_slider_changed, names="value")
         self._plot_callback = colab_widgets.register_callback(
             self._on_plot_clicked, prefix=callback_prefix)
 
+        structure_column = widgets.VBox(
+            [self.step_view_output],
+            layout=widgets.Layout(width=_STRUCTURE_COLUMN_WIDTH, flex="0 0 auto"))
+        plot_column = widgets.VBox(
+            [self.energy_output, self.plot_status, self.slider],
+            layout=widgets.Layout(flex=_PLOT_COLUMN_FLEX, min_width="0"))
+
         self.widget = widgets.VBox([
             widgets.HTML(
                 "<b>エネルギー収束</b>"
                 "<p style='color:#666;margin:2px 0'>グラフ上の点をクリックすると、"
-                "対応する構造を下に表示します(お使いの環境でクリックが効かない場合は、"
+                "対応する構造を表示します(お使いの環境でクリックが効かない場合は、"
                 "代わりにスライダーで同じことができます)。</p>"
             ),
-            self.energy_output, self.plot_status, self.slider, self.step_view_output,
+            widgets.HBox([structure_column, plot_column],
+                         layout=widgets.Layout(flex_flow="row wrap", align_items="flex-start")),
         ])
 
     def show(self, result):
@@ -406,9 +421,9 @@ class EnergyStructureViewer:
             clear_output(wait=True)
             try:
                 display(HTML(energy_plot.build_energy_plot_html(
-                    energies, selected_index=selected_index, callback_name=self._plot_callback)))
+                    energies, selected_index=selected_index, callback_name=self._plot_callback, **_PLOT_SIZE)))
             except Exception as e:
-                print(f"(グラフを描画できませんでした。下のスライダーで構造を切り替えられます。詳細: {e})")
+                print(f"(グラフを描画できませんでした。スライダーで構造を切り替えられます。詳細: {e})")
 
     def _on_slider_changed(self, change):
         if change["name"] != "value" or self._result is None:
