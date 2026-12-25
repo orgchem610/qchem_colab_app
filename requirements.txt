@@ -59,6 +59,6 @@ py3Dmol>=2.1
 # (plotly・kaleidoは、エネルギーグラフを自前のSVGで描く方式に変えたため、v0.2.1で不要になった)
 
 # --- GPU4PySCF について -------------------------------------------------------
-# ColabのCUDAドライババージョンに強く依存するため、このファイルには含めず、
-# ColabApp.ipynb のSetup Section内で個別にインストールを試みます
+# ColabのCUDAドライババージョンに強く依存するため、このファイルには含めず、requirements-gpu.txt に書いて、
+# ColabApp.ipynb の「2-b」のセルが、GPUランタイムでだけインストールします
 # (失敗しても qchem_colab_app/pyscf_backend/engine.py がCPU実行に自動フォールバックします)。

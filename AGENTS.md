@@ -91,7 +91,7 @@
    `python tests/spec_analysis.py --fix`)を実行して、通ることを確認する。通らなければ、GitHubに反映しない。
 2. **GitHubへの反映**: `feature/名前`にコミットして、`git push origin feature/名前`する。Colabは、GitHubにあるファイルを使うため、
    pushしないと、Colab実機に変更が届かない。
-3. **Colab実機での動作確認**: GitHub上の`feature/名前`のノートブックへのリンクを開き、「1-a」セルの`BRANCH`を`feature/名前`にして、
+3. **Colab実機での動作確認**: GitHub上の`feature/名前`のノートブックへのリンクを開き(計算やインストールに関わる変更は、PySCF版をGPUランタイムでも確認する)、「1-a」セルの`BRANCH`を`feature/名前`にして、
    上から実行する(PySCF版・UMA版のうち、変更に関係する版を確認する。変更が共通の画面部品に及ぶときは、両方)。
 4. 確認が取れたら、`develop`に合流させる(「基本の流れ」の3)。確認で問題が見つかったら、`feature/名前`で直して、1からやり直す。
 
@@ -137,8 +137,10 @@ qchem_colab_app/
 ├── AGENTS.md                       # 開発・保守の管理文書(作業のルール・設計の方針・仕様書)。develop・feature/*だけで追跡し、mainでは追跡しない
 ├── THIRD_PARTY_NOTICES.md         # UMA版が利用する外部ソフトウェア・データのライセンスへのリンク
 ├── requirements.txt               # PySCF版の依存パッケージのバージョン指定(初回インストール用の目安)
+├── requirements-gpu.txt            # PySCF版のGPUランタイムで追加するパッケージ(GPU4PySCF・CuPy)
 ├── requirements-uma.txt            # UMA版の依存パッケージ(PySCFは使わない)
 ├── requirements-lock.txt           # Colab実行時に自動生成される「動作確認済み」の正確な記録。mainブランチだけGit管理
+├── requirements-gpu-lock.txt        #   (同上。GPU4PySCF・CuPy)
 ├── requirements-uma-lock.txt        #   (同上。UMA版。他のブランチでは.gitignoreの対象で、存在しない)
 ├── .gitignore
 ├── .githooks/                  # mainにAGENTS.mdを入れないためのgitフック(全ブランチで追跡。使うには、クローンごとに設定が必要)
@@ -474,7 +476,7 @@ ASEの`VibrationsData.from_2d`との一致を、`tests/test_uma_freq.py`は、AS
 ### lockファイルを軽量に保つ
 
 `requirements-lock.txt`・`requirements-uma-lock.txt`は、`pip freeze`の全量(Colabのプリインストール分を含め、700個以上)ではなく、
-`requirements*.txt`に明示したパッケージ(PySCF版では、`gpu4pyscf`関連も)だけを、ノートブックのセルが抜き出して生成する。
+`requirements*.txt`に明示したパッケージ(GPU4PySCF関連とCuPyは別のファイル)だけを、ノートブックのセルが抜き出して生成する。
 全量を書くと、インストールのセルが700回以上の`pip install`になり、非常に時間がかかるため。間接的な依存パッケージのバージョンは
 固定されない。Colabのランタイムは常に最新版を使うため、基盤部分(Python・numpy・torchなど)は、ランタイムの更新で変わる。
 更新は「現在の実行環境を確認する」セルが知らせる。インストールの失敗は、1パッケージずつのインストールで原因を特定する。
@@ -578,16 +580,18 @@ GPU割り当てを消費しないよう、「ハードウェアアクセラレ�
 
 ### lockファイルの運用(`main`ブランチだけでGit管理する)
 
-`requirements-lock.txt`(PySCF版)・`requirements-uma-lock.txt`(UMA版)は、**`main`ブランチにだけ**含める。
+`requirements-lock.txt`(PySCF版)・`requirements-gpu-lock.txt`(PySCF版のGPU4PySCF・CuPy)・`requirements-uma-lock.txt`(UMA版)は、**`main`ブランチにだけ**含める。
 開発中のブランチ(`develop`・`feature/*`)には含めない。
 
-- **仕組み**: `.gitignore`には、`AGENTS.md`・`requirements-lock.txt`・`requirements-uma-lock.txt`の3つを**全ブランチ共通で**書いておく
+- **仕組み**: `.gitignore`には、`AGENTS.md`・`requirements-lock.txt`・`requirements-gpu-lock.txt`・`requirements-uma-lock.txt`の4つを**全ブランチ共通で**書いておく
   (`AGENTS.md`は、lockファイルと逆に、`main`以外で追跡する。次の節を参照)。`.gitignore`が効くのは、まだ追跡していないファイルだけである。
   `main`でlockファイルを`git add -f`(強制追加)して一度コミットすれば、以後は追跡されるため、変更は普通の`git add -A`で記録される。
   `develop`・`feature/*`には、lockファイルが存在しないため、追跡されず、`.gitignore`のとおり無視される。
 - **Colab上の挙動**: ノートブックのインストールのセルは、lockファイルがあり、インストール前の版が`config/colab_runtime.yaml`の`expected_environment`と
   すべて一致する場合だけlockファイルを使い、それ以外は`requirements*.txt`を使う(`common_backend.runtime.choose_requirements_file`)。そのため、
   `main`で実行すると、常に動作確認済みの同じ組み合わせになり、開発中のブランチでは、`requirements*.txt`の指定どおりにインストールされる。
+- **GPUの版の固定**: PySCF版の「2-b」は、確認済みの環境では`requirements-gpu-lock.txt`、それ以外では`requirements-gpu.txt`でインストールする。
+  「2-c」は、GPU4PySCFが入っている(GPUで動作を確認できた)ときだけ、`requirements-gpu-lock.txt`を書き出す。CPUのランタイムでは書き出さない。
 - **lockファイルを作る場所**: Colab上で、ノートブックが自動生成する(PySCF版は「2-c」、UMA版は「3-b」のセル)。生成先はColabの
   `/content/qchem_colab_app/`なので、リリースのときに、ダウンロードして、手元の`main`に置く。
 - **リリース前の最新版の反映**: lockファイルは、ノートブックを実行すると、どのブランチでも書き出される。そのため、`develop`か`feature/*`での
@@ -636,17 +640,21 @@ GPU割り当てを消費しないよう、「ハードウェアアクセラレ�
 
 1. **事前確認**:
    - `git status` が `nothing to commit, working tree clean` であること。
-   - `grep -n "lock\|AGENTS" .gitignore` で、`.gitignore`に`AGENTS.md`・`requirements-lock.txt`・`requirements-uma-lock.txt`の3行があること。
+   - `grep -n "lock\|AGENTS" .gitignore` で、`.gitignore`に`AGENTS.md`・`requirements-lock.txt`・`requirements-gpu-lock.txt`・`requirements-uma-lock.txt`の4行があること。
      足りなければ、`printf 'ファイル名\n' >> .gitignore`で追加する。
    - `git config core.hooksPath`が`.githooks`と表示されること。表示されなければ、`git config core.hooksPath .githooks`と
      `chmod +x .githooks/*`を実行する。
    - `git ls-files AGENTS.md`が、`develop`上で`AGENTS.md`と表示されること(追跡されていること)。
+   - **GPU4PySCFの動作確認(必須)**: `develop`か`feature/名前`を`BRANCH`にして、PySCF版を**T4 GPUランタイム**で最初から実行する
+     (「ランタイムを接続解除して削除」のあと)。次の3点を確認できるまで、`main`へマージしない。
+     「2-b」に「GPU4PySCFのインストールと動作確認に成功しました」と表示される。水分子の計算(振動数計算あり)が完了し、ZPEと自由エネルギーが
+     表示される。計算ログに「CPUにフォールバックします」の警告がない。
    - **lockファイルの確認**(`main`だけがlockファイルを管理しているため、`main`へのマージの前に、必ず行う):
      1. `develop`か`feature/名前`を`BRANCH`にしたColab実機確認(PySCF版・UMA版の両方)のあとに、Colab左のファイルパネルで、
-        `qchem_colab_app`フォルダ内の`requirements-lock.txt`(PySCF版の「2-c」が生成)と`requirements-uma-lock.txt`(UMA版の「3-b」が生成)を、
-        右クリックから「ダウンロード」して、`~/Downloads/`に置く(**この2つが、マージの前に反映する、最新のlockファイル**。
+        `qchem_colab_app`フォルダ内の`requirements-lock.txt`・`requirements-gpu-lock.txt`(PySCF版の「2-c」が、GPUランタイムで生成)と`requirements-uma-lock.txt`(UMA版の「3-b」が生成)を、
+        右クリックから「ダウンロード」して、`~/Downloads/`に置く(**この3つが、マージの前に反映する、最新のlockファイル**。
         ダウンロード後に`requirements*.txt`を変更したら、Colabで確認し直して、ダウンロードし直す)。
-     2. `git diff --stat 前回のタグ develop -- requirements.txt requirements-uma.txt`で、前回のリリースから、依存パッケージの指定が
+     2. `git diff --stat 前回のタグ develop -- requirements.txt requirements-gpu.txt requirements-uma.txt`で、前回のリリースから、依存パッケージの指定が
         変わったかを確認する(変わっていれば、`main`のlockファイルは古く、そのままでは使えない。必ず、1の最新版に置き換える)。
 2. **バージョンの更新**(作業ブランチ上): `common_backend/version.py`・`README.md`冒頭を`X.Y.Z`に更新し、このファイル末尾の「仕様書」を見直し、
    テストを通して、コミットとpushをする(詳しくは「バージョン番号(`__version__`)の更新」)。
@@ -659,20 +667,20 @@ GPU割り当てを消費しないよう、「ハードウェアアクセラレ�
    3. `git diff --name-only --diff-filter=U`(`AGENTS.md`だけが表示されるか、何も表示されないこと)
    4. `git rm --cached --ignore-unmatch AGENTS.md`
    5. `git diff --name-only --diff-filter=U`(何も表示されないこと)と、`git status`(`AGENTS.md`が出ないこと)
-   6. **最新のlockファイルの反映**(コミットの前): `cp ~/Downloads/requirements-lock.txt ~/Downloads/requirements-uma-lock.txt .` →
-      `git add -f requirements-lock.txt requirements-uma-lock.txt` →
-      `git status`(2つのlockファイルが`modified:`または`new file:`で出ること。`AGENTS.md`が出ないこと)
+   6. **最新のlockファイルの反映**(コミットの前): `cp ~/Downloads/requirements-lock.txt ~/Downloads/requirements-gpu-lock.txt ~/Downloads/requirements-uma-lock.txt .` →
+      `git add -f requirements-lock.txt requirements-gpu-lock.txt requirements-uma-lock.txt` →
+      `git status`(3つのlockファイルが`modified:`または`new file:`で出ること。`AGENTS.md`が出ないこと)
    7. `git commit -m "vX.Y.Z: developをmainに統合"` → `git push origin main`(フックが、`AGENTS.md`の混入を検査する)。
       このコミットが、`develop`の内容と、動作確認済みの最新のlockファイルを、同時に`main`に入れる。
-5. **最新のlockファイルが手に入らなかったときだけ**(`requirements*.txt`を変更したリリースに限る): `git rm requirements-lock.txt requirements-uma-lock.txt` →
+5. **最新のlockファイルが手に入らなかったときだけ**(`requirements*.txt`を変更したリリースに限る): `git rm --ignore-unmatch requirements-lock.txt requirements-gpu-lock.txt requirements-uma-lock.txt` →
    `git commit -m "古いlockファイルを削除(依存パッケージの変更のため)"` → `git push origin main`(`main`にlockファイルが、まだ無い場合は不要)。
-6. **`main`でのColab確認**: 両ノートブックを、「1-a」セルの`BRANCH`を`main`にして、上から実行する。「インストールに使用するファイル」が
+6. **`main`でのColab確認**: 両ノートブックを、「1-a」セルの`BRANCH`を`main`にして、上から実行する(PySCF版はT4 GPUランタイム)。「インストールに使用するファイル」が
    `requirements-lock.txt`(UMA版は`requirements-uma-lock.txt`)になっていることと、動作に問題がないことを確認する。
    lockファイルが使われない場合は、`config/colab_runtime.yaml`の記録と現在の環境を確認する。
    このとき、「2-c」「3-b」のセルが、lockファイルを書き出し直す(上の4の6で反映した内容と同じになるのが、通常)。
 7. **lockファイルの記録し直し**(書き出し直した内容が、反映済みの内容と違うときだけ): Colab左のファイルパネルで、両ファイルを
-   ダウンロードして、手元のリポジトリ直下(`main`が選ばれている状態)に置く → `git add -f requirements-lock.txt requirements-uma-lock.txt` →
-   `git status`(`modified:`の2つが出ること。`AGENTS.md`が出ないこと) →
+   ダウンロードして、手元のリポジトリ直下(`main`が選ばれている状態)に置く → `git add -f requirements-lock.txt requirements-gpu-lock.txt requirements-uma-lock.txt` →
+   `git status`(変更した分が`modified:`で出ること。`AGENTS.md`が出ないこと) →
    `git commit -m "vX.Y.Z: 動作確認済みの依存バージョンを記録(lockファイル)"` → `git push origin main`。違いがなければ、不要。
 8. **タグ**: `git tag -a vX.Y.Z -m "変更内容"` → `git push origin vX.Y.Z`(タグは、lockファイルの記録(4の6、または7)のあとに付ける。
    タグの時点のlockが、その版の依存バージョンになる)。続けて、GitHubで「Create a new release」を行う。
@@ -757,7 +765,7 @@ GPU割り当てを消費しないよう、「ハードウェアアクセラレ�
 
 - `requirements.txt` / `requirements-lock.txt`
 
-  PySCF 版の依存関係を定義する。前者は導入時の許容範囲、後者は Colab またはローカルで確認した軽量な固定記録である。GPU4PySCF は Colab 側で条件付き導入する。
+  PySCF 版の依存関係を定義する。前者は導入時の許容範囲、後者は Colab またはローカルで確認した軽量な固定記録である。GPU4PySCF は Colab の GPU ランタイムでだけ導入し、指定は `requirements-gpu.txt`、確認した版は `requirements-gpu-lock.txt` に置く。
 
 - `requirements-uma.txt` / `requirements-uma-lock.txt`
 
@@ -811,7 +819,7 @@ GPU割り当てを消費しないよう、「ハードウェアアクセラレ�
     - 目的: 設定読込みを一元化し、ファイルが無いときは配置を確認する日本語メッセージの `FileNotFoundError` にする
     - 呼出先: `CONFIG_DIR`（定数）
     - 呼出元: `common_backend.runtime.choose_requirements_file`、`common_backend.runtime.environment_report`、`gui.builder_screen.BuilderPanel.__init__`、`gui.builder_screen.StructurePreview.render`、`gui.pyscf_screen.build_app`、`gui.uma_screen.build_app`、`pyscf_backend.engine._load_basis`、`pyscf_backend.engine._load_functional`、`uma_backend.uma_engine.load_predictor`
-    - 関連テスト: `tests/test_builder_geometry.py`、`tests/test_colab_runtime.py`、`tests/test_config.py`、`tests/test_config_loader.py`、`tests/test_gamess_input.py`、`tests/test_pipeline.py`、`tests/test_pyscf_screen.py`、`tests/test_runtime.py`、`tests/test_uma_config.py`
+    - 関連テスト: `tests/test_builder_geometry.py`、`tests/test_colab_runtime.py`、`tests/test_config.py`、`tests/test_config_loader.py`、`tests/test_gamess_input.py`、`tests/test_pipeline.py`、`tests/test_pyscf_notebook.py`、`tests/test_pyscf_screen.py`、`tests/test_runtime.py`、`tests/test_uma_config.py`
 
 - `cube.py`
 
@@ -3777,7 +3785,7 @@ Colab では、ファイル選択ボタンが画面に置かれていないこ�
 
 - `test_pyscf_notebook.py`
 
-	対象: `ColabApp.ipynb` の「2-b」セル。pip・nvidia-smi・GPU の動作確認のコマンドと導入済みパッケージの一覧を差し替えて実行し、CuPy が複数あるときに全て削除してから `cupy-cuda12x` を入れ直すこと、`cupy-cuda12x` だけのときは変更しないこと、GPU の動作確認に失敗したときに GPU4PySCF を削除することを検証する。実際の GPU での動作は Colab 実機で確認する。
+	対象: `ColabApp.ipynb` の「2-b」・「2-c」セル。確認済みの環境かどうかに応じた版の固定と、lock ファイルの書き分けも検証する。pip・nvidia-smi・GPU の動作確認のコマンドと導入済みパッケージの一覧を差し替えて実行し、CuPy が複数あるときに全て削除してから `cupy-cuda12x` を入れ直すこと、`cupy-cuda12x` だけのときは変更しないこと、GPU の動作確認に失敗したときに GPU4PySCF を削除することを検証する。実際の GPU での動作は Colab 実機で確認する。
 
 - `test_uma_screen.py`
 
