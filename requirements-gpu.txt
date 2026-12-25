@@ -1,0 +1,5 @@
+# GPU4PySCF(PySCF版のGPUランタイムだけで使う)。ColabApp.ipynb の「2-b」のセルが読み込む。
+# 動作を確認した版は、「2-c」が requirements-gpu-lock.txt に記録する(mainブランチだけGit管理)。
+# ColabのCUDAが13系でも cuda12x を使う(cuda13x は、T4で動かないという報告があるため)。
+gpu4pyscf-cuda12x
+cupy-cuda12x[ctk]

@@ -23,6 +23,7 @@ NOT_IN_REPO = {
     "ColabReaction.ipynb",       # 参考にした外部のノートブック
     "requirements-lock.txt",     # Colab上で自動生成される(Git管理対象外)
     "requirements-uma-lock.txt",  # 同上
+    "requirements-gpu-lock.txt",  # 同上
     "qchem_colab_app/pyscf_backend/dispatch.py",         # 設計方針メモに登場する、将来の例
 }
 
