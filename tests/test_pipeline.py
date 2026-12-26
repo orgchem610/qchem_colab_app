@@ -3,11 +3,12 @@ tests/test_pipeline.py
 ----------------------
 pyscf_backend.pipeline(PySCF版の計算の流れ)の単体テスト。
 次の2通りで確認する。
-    1. 各段階の呼び出しの順序・受け渡し・ログの内容・出力ファイル(_Base を継承した各クラス):
+    1. 各段階の呼び出しの順序・受け渡し・ログの内容・出力ファイル(_Base を継承した各クラス。
+       構造最適化とエネルギー一点計算の両方):
        engine・optimize・freq・writer_molden・runtime(GPUの判定)の関数だけを差し替える。分子は実物の
        pyscf.gto.Mole、SCFオブジェクトは計算していない実物のRHF、構造・最適化結果・振動数結果は実物のクラスを使う。
-    2. 実際の計算(TestRealCalculation): 水(HF/3-21G)の構造最適化・振動数計算・出力を、PySCFとgeomeTRICで
-       実際に走らせる(約3秒)。GPU(GPU4PySCF)を使う計算だけは、Colab上での実機確認が必要。
+    2. 実際の計算(TestRealCalculation・TestRealSinglePoint): 水(HF/3-21G)の構造最適化・振動数計算・出力と、
+       エネルギー一点計算を、PySCFとgeomeTRICで実際に走らせる(約3秒)。GPU(GPU4PySCF)を使う計算だけは、Colab上での実機確認が必要。
 PySCF・geomeTRICが入っていない環境では、それを使うテストだけをスキップする。
 """
 
@@ -25,7 +26,7 @@ sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..")
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 import real_molecules as rm  # noqa: E402
-from qchem_colab_app.common_backend import config_loader, io_reader, version  # noqa: E402
+from qchem_colab_app.common_backend import config_loader, io_reader, single_point, version  # noqa: E402
 from qchem_colab_app.pyscf_backend import freq, optimize, pipeline  # noqa: E402
 
 DEFAULTS = {"frequency": {"warn_natoms": 40, "pressure_Pa": 101325},
@@ -424,6 +425,124 @@ class TestOptimizationFailure(unittest.TestCase):
             with self.assertRaisesRegex(RuntimeError, "wrong signature"):
                 optimize.run_geometry_optimization(_mole(3), "hf", defaults, try_gpu=False)
         self.assertEqual(kernel.call_count, 1)
+
+
+class TestPurposeHandlers(unittest.TestCase):
+    def test_every_purpose_in_the_config_has_a_handler(self):
+        keys = [p["key"] for p in config_loader.load_yaml("purposes.yaml")]
+        self.assertEqual(sorted(keys), sorted(pipeline.PURPOSE_HANDLERS))
+
+
+class TestSinglePoint(_Base):
+    n_atoms = 3
+
+    def setUp(self):
+        super().setUp()
+        self.mf_final.e_tot = -75.5
+        self.gpu_available = False
+        self.gpu_fails = False
+        self.gpu_mf = object()
+
+        def build_scf(mol, functional_key, try_gpu):
+            self.calls.append(("build_scf", try_gpu))
+            if try_gpu and self.gpu_available:
+                return self.gpu_mf, True, "GPUで計算します。"
+            return self.mf, False, "CPUで計算します。"
+
+        def run_scf(mf, defaults, dm0=None):
+            self.calls.append(("run_scf", mf is self.gpu_mf, dm0))
+            if mf is self.gpu_mf:
+                if self.gpu_fails:
+                    raise RuntimeError("no kernel image")
+                return mock.Mock(make_rdm1=lambda: "gpu-dm")   # GPUのSCFは、実機がないと作れない
+            return self.mf_final
+
+        for patcher in (mock.patch.object(pipeline.engine, "build_scf", build_scf),
+                        mock.patch.object(pipeline.engine, "run_scf", run_scf),
+                        mock.patch.object(pipeline.engine, "to_numpy", lambda dm: dm)):
+            patcher.start()
+            self.addCleanup(patcher.stop)
+
+    def run_single_point(self, **settings):
+        return self.run_pipeline(purpose_key="single_point", **settings)
+
+    def test_neither_optimization_nor_frequency_analysis_is_run(self):
+        result = self.run_single_point(do_frequency=True)
+        self.assertEqual(self.names(), ["build_mole", "build_scf", "run_scf", "molden"])
+        self.assertIn(("build_scf", False), self.calls)
+        self.assertIsInstance(result, pipeline.SinglePointCalculationResult)
+
+    def test_result_holds_the_energy_and_the_input_structure(self):
+        result = self.run_single_point()
+        self.assertIsInstance(result.sp_result, single_point.SinglePointResult)
+        self.assertEqual(result.sp_result.energy_hartree, -75.5)
+        self.assertEqual(result.final_symbols, ["O", "H", "H"])
+        self.assertTrue(np.allclose(result.final_coords[1], WATER_COORDS[1]))
+        self.assertIs(result.final_mol, self.mol)
+        self.assertIs(result.mf_final, self.mf_final)
+        self.assertIn("全エネルギー: -75.50000000 Hartree", self.log_text)
+
+    def test_output_files_record_the_energy_and_the_conditions(self):
+        result = self.run_single_point()
+        self.assertEqual(os.path.basename(result.xyz_path), "single_point_structure.xyz")
+        self.assertEqual(os.path.basename(result.molden_path), "single_point.molden")
+        with open(result.xyz_path, encoding="utf-8") as f:
+            comment = f.read().splitlines()[1]
+        for text in ("b3lyp/6-31g*", "charge=1", "multiplicity=2", "E = -75.50000000 Hartree"):
+            self.assertIn(text, comment)
+
+    def test_gpu_density_matrix_is_the_initial_guess_of_the_cpu_scf(self):
+        self.gpu_available = True
+        self.run_single_point(try_gpu=True)
+        self.assertEqual([c for c in self.calls if c[0] == "run_scf"],
+                         [("run_scf", True, None), ("run_scf", False, "gpu-dm")])
+
+    def test_gpu_failure_falls_back_to_the_cpu_without_an_initial_guess(self):
+        self.gpu_available = True
+        self.gpu_fails = True
+        result = self.run_single_point(try_gpu=True)
+        self.assertEqual(self.calls[-2], ("run_scf", False, None))
+        self.assertIn("GPUでのSCFに失敗", self.log_text)
+        self.assertEqual(result.sp_result.energy_hartree, -75.5)
+
+    def test_without_gpu4pyscf_the_scf_runs_once(self):
+        self.run_single_point(try_gpu=True)
+        self.assertEqual(self.names().count("run_scf"), 1)
+
+    def test_transition_metals_are_rejected_before_the_calculation(self):
+        with self.assertRaises(io_reader.StructureError):
+            self.run_single_point_of(["Fe"])
+        self.assertEqual(self.calls, [])
+
+    def run_single_point_of(self, symbols):
+        return self.run_pipeline(structure=_structure(symbols), purpose_key="single_point")
+
+    def test_an_unknown_purpose_is_rejected(self):
+        with self.assertRaisesRegex(ValueError, "対応していません"):
+            self.run_pipeline(purpose_key="unknown")
+        self.assertEqual(self.calls, [])
+
+
+@unittest.skipUnless(rm.HAS_PYSCF, SKIP_NO_PYSCF)
+class TestRealSinglePoint(unittest.TestCase):
+    def test_water_energy_matches_pyscf_and_the_structure_is_unchanged(self):
+        from pyscf import gto, scf
+        structure = io_reader.Structure(symbols=["O", "H", "H"], coords=WATER_COORDS)
+        settings = pipeline.CalculationSettings(
+            charge=0, multiplicity=1, functional_key="hf", basis_key="3-21g",
+            try_gpu=False, purpose_key="single_point")
+        with contextlib.redirect_stdout(io.StringIO()):
+            result = pipeline.run_calculation(
+                structure, settings, config_loader.load_yaml("defaults.yaml"), log=lambda _: None)
+        self.addCleanup(shutil.rmtree, result.out_dir, True)
+
+        mol = gto.M(atom=list(zip(structure.symbols, map(tuple, WATER_COORDS))),
+                    basis="3-21g", cart=True, verbose=0)
+        reference = scf.RHF(mol).run(conv_tol=1e-10)
+        self.assertAlmostEqual(result.sp_result.energy_hartree, reference.e_tot, places=8)
+        self.assertTrue(np.allclose(result.final_coords, WATER_COORDS))
+        with open(result.molden_path, encoding="utf-8") as f:
+            self.assertIn("[MO]", f.read())
 
 
 if __name__ == "__main__":

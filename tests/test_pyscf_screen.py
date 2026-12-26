@@ -2,7 +2,8 @@
 tests/test_pyscf_screen.py
 --------------------------
 gui.pyscf_screen(PySCF版の画面)の単体テスト。
-実物の ipywidgets で画面を組み立て、完了時の表示(構造最適化の収束の有無)、分子軌道・原子電荷の表示、
+実物の ipywidgets で画面を組み立て、完了時の表示(構造最適化の収束の有無)、エネルギー一点計算の画面の切り替えと結果、
+分子軌道・原子電荷の表示、
 エラーの表示、前回の結果の消去、構造ビルダーからの構造の受け取りを確認する。
 計算は、エラーの表示の確認を除いて実物の PySCF・geomeTRIC で行う。
 必要なライブラリが入っていない環境では、スキップする。
@@ -84,6 +85,65 @@ class TestResultViews(_Base):
             self.click()
         self.assertTrue(self.button("分子軌道を表示").disabled)
         self.assertTrue(self.button("原子電荷を表示").disabled)
+
+
+@unittest.skipUnless(READY, SKIP)
+class TestSinglePoint(_Base):
+    def select_purpose(self, key):
+        import ipywidgets as widgets
+        next(n for n in self.widgets_of(widgets.Dropdown) if n.description == "計算目的").value = key
+
+    def frequency_checkbox(self):
+        import ipywidgets as widgets
+        return next(n for n in self.widgets_of(widgets.Checkbox) if n.description == "振動数計算も実行する")
+
+    def visible_html(self, widget=None):
+        """非表示(display: none)の欄を除いて、画面に出ているHTMLの中身をつなげて返す。"""
+        import ipywidgets as widgets
+        widget = widget or self.nodes[0]
+        if widget.layout.display == "none":
+            return ""
+        text = widget.value if isinstance(widget, widgets.HTML) else ""
+        return text + "".join(self.visible_html(c) for c in getattr(widget, "children", ()))
+
+    @staticmethod
+    def download_names(output):
+        """Colab以外では、ダウンロード欄は「・名前: パス」を出力する。その名前の一覧を返す。"""
+        return [line[1:line.index(":")] for line in output.splitlines() if line.startswith("・")]
+
+    def test_frequency_checkbox_is_disabled_and_restored(self):
+        self.open_app()
+        checkbox = self.frequency_checkbox()
+        self.assertTrue(checkbox.value)
+        self.select_purpose("single_point")
+        self.assertTrue(checkbox.disabled)
+        self.assertFalse(checkbox.value)
+        self.select_purpose("geometry_optimization")
+        self.assertFalse(checkbox.disabled)
+        self.assertTrue(checkbox.value)
+
+    def test_energy_is_shown_with_orbitals_and_downloads(self):
+        self.open_app()
+        self.upload()
+        self.select_purpose("single_point")
+        output = self.click()
+        self.assertIn("計算が完了しました", output)
+        self.assertIn("全エネルギー: -75.", output)
+        self.assertIn("<b>全エネルギー</b>", self.visible_html())
+        self.assertNotIn("<b>エネルギー収束</b>", self.visible_html())
+        self.assertFalse(self.button("分子軌道を表示").disabled)
+        self.assertEqual(self.download_names(output), ["構造", "molden"])
+
+    def test_optimization_after_a_single_point_shows_its_own_views(self):
+        self.open_app()
+        self.upload()
+        self.select_purpose("single_point")
+        self.click()
+        self.select_purpose("geometry_optimization")
+        output = self.click()
+        self.assertIn("<b>エネルギー収束</b>", self.visible_html())
+        self.assertNotIn("<b>全エネルギー</b>", self.visible_html())
+        self.assertEqual(self.download_names(output), ["最終構造", "トラジェクトリ", "molden"])
 
 
 @unittest.skipUnless(READY, SKIP)

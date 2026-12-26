@@ -51,6 +51,13 @@ class TestXyzDownloadItems(unittest.TestCase):
         self.assertIn("ColabReaction", gui_output.xyz_download_items("a", "b")[0][0])
 
 
+class TestSinglePointDownloadItems(unittest.TestCase):
+    def test_one_structure_item_in_the_form_expected_by_the_download_panel(self):
+        items = gui_output.single_point_download_items("/tmp/a.xyz")
+        self.assertEqual(len(items), 1)
+        self.assertEqual(items[0][1:], ("/tmp/a.xyz", ".xyz", "構造"))
+
+
 class TestSanitizeFilenameStem(unittest.TestCase):
     def test_empty_input_falls_back_to_result(self):
         self.assertEqual(gui_output.sanitize_filename_stem(""), "result")

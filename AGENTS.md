@@ -61,7 +61,9 @@
     エネルギーの単位換算(`common_backend.energy`)、cubeファイルの読み取り(`common_backend.cube`)、
     振動数解析の数値計算と結果の入れ物(`common_backend.vibration`。数値計算を使うのは現在UMA版だけ。`FrequencyResult`は両方が使い、
     PySCF版は子クラスで熱力学量の項目を足す)、
-    最適化の結果の入れ物(`common_backend.optimization`。`OptimizationResult`は両方が使い、PySCF版・UMA版は子クラスでエンジン固有の項目を足す)、元素のデータ(`common_backend.elements`)、GPUの判定(`common_backend.runtime`)、
+    最適化の結果の入れ物(`common_backend.optimization`。`OptimizationResult`は両方が使い、PySCF版・UMA版は子クラスでエンジン固有の項目を足す)、
+    エネルギー一点計算の結果の入れ物(`common_backend.single_point`)、計算目的の設定の検証(`common_backend.purposes`)、
+    計算目的ごとの結果の表示(`gui.purpose_views`)、元素のデータ(`common_backend.elements`)、GPUの判定(`common_backend.runtime`)、
     ASEのAtomsへの変換(`common_backend.ase_bridge`)、原子電荷の描画(`gui.plot_common`)、
     計算の画面の組み立てと実行の手順(`gui.calculation_screen.CalculationScreen`)。
     1か所からしか呼ばれていなくても、特定のエンジンに依存しない部品は、共通のパッケージに置く方針である。
@@ -151,7 +153,7 @@ qchem_colab_app/
 ├── config/
 │   ├── colab_runtime.yaml    # 動作を確認したColabのランタイムの記録
 │   ├── builder.yaml          # 構造ビルダーの既定値(元素・結合の判定・ファイル名・.inpの出力内容)
-│   ├── purposes.yaml         # 計算目的の選択肢(現在: 構造最適化のみ)
+│   ├── purposes.yaml         # PySCF版の計算目的の選択肢(構造最適化・エネルギー一点計算)
 │   ├── functionals.yaml      # 計算手法の選択肢(HF, B3LYP)
 │   ├── basis_sets.yaml       # 基底関数の選択肢(3-21G, 6-31G, 6-31G*, 6-31G**)
 │   ├── defaults.yaml         # 電荷・多重度・収束条件などの既定値(PySCF版)
@@ -173,6 +175,8 @@ qchem_colab_app/
 │   │   ├── energy.py                  # エネルギーの単位換算(Hartree・eV・kcal/mol)・相対エネルギー(バックエンドと画面の両方が使う)
 │   │   ├── geometry.py                # 結合長・結合角・二面角の計算(純粋なnumpy。構造表示で選んだ原子の数値に使う)
 │   │   ├── optimization.py             # 構造最適化の結果の入れ物(OptimizationResult。PySCF版・UMA版の共通の親クラス。エンジンに依存しない)
+│   │   ├── purposes.py                 # 計算目的の設定(YAML)と、実行する関数の対応表の検証
+│   │   ├── single_point.py             # エネルギー一点計算の結果の入れ物(SinglePointResult。エンジンに依存しない)
 │   │   └── vibration.py                # 振動数解析の数値計算(中心差分のHessian・並進回転を除いた調和解析・ZPE。純粋なnumpy)
 │   ├── builder_backend/            # 構造ビルダーのバックエンド(common_backendだけを使う)
 │   │   ├── __init__.py               # 説明だけ(何もimportしない)
@@ -192,6 +196,7 @@ qchem_colab_app/
 │   │   ├── inputs.py                  # 画面の入力まわりの関数(アップロードされたファイルの取り出し・読み込みと検証・電荷の表示と読み取り)
 │   │   ├── outputs.py                 # 画面の出力まわりの関数(ダウンロード名・ダウンロード項目)
 │   │   ├── parts.py                   # 共通の画面部品(ファイル入力・グラフ+構造表示・振動・ダウンロード・電荷入力・スピン多重度入力)。構造表示は渡された関数で作る
+│   │   ├── purpose_views.py            # 計算目的ごとの結果の表示(PySCF版・UMA版で共通)
 │   │   ├── builder_screen.py           # 構造ビルダーの画面と、「①」「③」の構造表示(StructurePreview)。PySCF版・UMA版の中に置く。builder_backendを呼び出す
 │   │   ├── calculation_screen.py       # 計算の画面の共通部分(組み立てと実行の手順の基底クラス)
 │   │   ├── builder_view.py             # 構造ビルダーの編集表示・表示専用の表示(py3Dmol+builder_editor.js)と、選んだ原子の数値の応答を作る
@@ -222,6 +227,9 @@ qchem_colab_app/
     ├── test_dev_env.py              # setup_dev_env.shの動作(一時的なgitリポジトリと、手元のパッケージ置き場を使用)
     ├── test_io_reader.py / test_config.py / test_visualizer.py   # 入力・設定・分子軌道の可視化(PySCF非依存部分)
     ├── test_cube.py                  # cubeファイルの値の読み取り(common_backend)
+    ├── test_colab_runtime.py         # 動作確認した環境の記録と、単体テストのPythonの版
+    ├── test_purposes.py              # 計算目的の設定と、関数の対応表の検証(common_backend)
+    ├── test_purpose_views.py         # 計算目的ごとの結果の表示(gui。実物のipywidgets)
     ├── test_gamess_input.py          # GAMESSのインプットファイルの読み書き(common_backend)
     ├── test_builder_backend.py       # 分子の編集と、戻る・進むの履歴(builder_backend)
     ├── test_builder_chemistry.py     # 原子価・結合次数の推定・水素原子の自動追加(builder_backend)
@@ -280,11 +288,11 @@ python -m unittest discover -s tests -p "test_*.py"
 一方向に依存させるための構成である。
 
 - `common_backend`: 画面にも計算エンジンにも依存しない共通部品(設定の読み込み・バージョン・構造の読み込み・xyz出力・
-  エネルギーの換算・元素のデータ・GPUの判定・ASEへの変換・振動数解析の数値計算・結合距離/結合角/二面角の計算・最適化の結果の入れ物)。引数は、プレーンなPythonの値(元素記号・座標・エネルギーの数列等)で完結しており、PySCF版・UMA版の両方が使う。
+  エネルギーの換算・元素のデータ・GPUの判定・ASEへの変換・振動数解析の数値計算・結合距離/結合角/二面角の計算・最適化と一点計算の結果の入れ物・計算目的の設定の検証)。引数は、プレーンなPythonの値(元素記号・座標・エネルギーの数列等)で完結しており、PySCF版・UMA版の両方が使う。
 - `pyscf_backend`: PySCF専用。PySCFのMole/SCFオブジェクトに直接依存しており、UMA版では使えない。
 - `uma_backend`: UMA専用。`pyscf_backend`を一切importしない(PySCFがインストールされていない環境でも動くようにするため)。
 - `builder_backend`: 構造ビルダー(インプットファイル作成)の分子の編集と履歴。画面にも計算エンジンにも依存しない。
-- `gui`: 画面。共通の画面部品(`parts`・`inputs`・`outputs`・`colab_widgets`・`energy_plot`・`plot_common`)は、
+- `gui`: 画面。共通の画面部品(`parts`・`inputs`・`outputs`・`colab_widgets`・`energy_plot`・`plot_common`・`purpose_views`)は、
   計算エンジンのパッケージをimportせず、エネルギー・座標・振動数などのプレーンな値だけを受け取る。エンジンごとに違う部分
   (構造表示の見出しに足す情報など)は、部品に関数を渡して差し替える。計算エンジンを呼び出すのは、各画面
   (`pyscf_screen`・`uma_screen`)だけ。構造ビルダーの画面(`gui/builder_screen.py`)は、計算の画面の中に置き、
@@ -425,16 +433,19 @@ Colab公式の「カスタムウィジェットマネージャー」を有効に
   ecp: null
 ```
 
-### 新しい計算目的(TS最適化など)を追加するときの方針
+### 計算目的(構造最適化・エネルギー一点計算など)の追加
 
-計算目的は、「実行される処理そのもの」が異なるため、`config/purposes.yaml`に1行足すだけでは済まず、新しいコードが必要になる。
-`purposes.yaml`の役割は、「バックエンドの機能一覧と、画面上の選択肢が食い違わないようにする」ことである。2つ目の計算目的を
-追加するときに、次の方式で実装する(現在は、計算目的が構造最適化の1つだけのため、未導入)。
+計算目的は、「実行される処理そのもの」が異なるため、`config/purposes.yaml`に1項目を足すだけでは済まず、新しいコードが必要になる。
+追加するときは、次の3か所に、同じ`key`を登録する。
 
-1. `config/purposes.yaml`に、`key`・`label`・`handler`(対応するPython側のハンドラ名)・`supports_frequency`を書く。
-2. ハンドラ名 → 関数の対応表(例: `PURPOSE_HANDLERS = {"geometry_optimization": optimize.run_geometry_optimization, ...}`)を、1か所に持つ。
-3. 起動時に、`purposes.yaml`の全ての計算目的にハンドラが登録されているかを検証する関数(例: `validate_purpose_handlers()`)を呼び、
-   足りなければエラーにする。あわせて、`tests/`に、YAMLのキー集合と対応表のキー集合が一致することを確認するテストを足す。
+1. `config/purposes.yaml`: `key`・`label`・`supports_frequency`(振動数計算を併せて実行できるか)。
+2. `pyscf_backend/pipeline.py`の`PURPOSE_HANDLERS`: `key` → 計算の流れ全体を実行する関数。関数は、結果のデータクラスを返す。
+   画面の起動時に、`common_backend.purposes.validate_purpose_handlers`が、YAMLと対応表の`key`の一致を検証する。
+3. `gui/purpose_views.py`の`create_views`: `key` → 結果の表示クラス(`widget`・`reset()`・`show(result)`・`download_items(result)`)。
+   `tests/test_purpose_views.py`が、YAMLの全ての`key`に表示があることを検査する。
+
+「計算目的」の選択欄と、振動数計算のチェックボックスの有効・無効は、共通の画面(`gui.calculation_screen`)が扱う。
+分子軌道・原子電荷の表示は、結果の`final_mol`・`mf_final`・`final_symbols`・`final_coords`を使うため、どの計算目的の結果にも、この4項目を持たせる。
 
 ### UMA版の振動数解析
 
@@ -514,10 +525,14 @@ GPU割り当てを消費しないよう、「ハードウェアアクセラレ�
   求めている。`tests/spec_analysis.py`に、ソースファイルごとの「関連テスト」「関連設定(`load_yaml`の名前)」「関連ノートブック」を集計して
   表示する機能(`python tests/spec_analysis.py --files uma_backend/uma_engine.py`のような引数)を足し、`tests/test_agents_spec.py`で
   検査する案。実装の手順は、利用者が`spec_analysis.py`・`test_agents_spec.py`と`tests/`全体をそろえて、別の作業として行う。
-- **2つ目の計算目的を追加するとき**: 上記「新しい計算目的を追加するときの方針」の方式を導入する。
+- **UMA版のエネルギー一点計算**: 選択肢は`config/uma_purposes.yaml`(PySCF版と別のファイル。エンジンごとに、計算目的を追加する時期が
+  異なりうるため)に置き、`uma_backend/uma_pipeline.py`に`PURPOSE_HANDLERS`を設ける。`gui.uma_screen`は、`CalculationScreen`に
+  計算目的の一覧を渡す。表示(`gui.purpose_views.SinglePointView`)と結果の入れ物(`common_backend.single_point`)は、PySCF版と共通。
+  出力は、`.xyz`と計算ログ。
 - **UMA版のTS(遷移状態)探索**: `Sella`(外部パッケージ)またはASE組み込みのDimer法のどちらで実装するかは未定。
 - **座標を固定した構造最適化(スキャン)**: 必要になった時点で、UMA版・PySCF版のそれぞれについて検討する。
-- **UMAで最適化した構造への、PySCFによる一点計算**: UMA版の画面から、分子軌道・原子電荷を見られるようにする案。
+- **UMAで最適化した構造への、PySCFによる一点計算**: 現在は、UMA版の最終構造(`.xyz`)をPySCF版に読み込ませて実行する。UMA版の画面から
+  直接実行して、分子軌道・原子電荷を見られるようにする機能は、案の段階。
 - **PySCF版の振動数計算でのGPU利用**: Hessian計算だけ試験的にGPUを使い、失敗したらCPUにフォールバックする案(現在は、
   最終構造のCPU再計算と振動数計算を、常にCPUで行う)。
 - **`io_reader._read_with_ase`の移動**: `ase_bridge`へ移すと、`io_reader`と`ase_bridge`が互いをimportする。`Structure`・`StructureError`を
@@ -714,6 +729,8 @@ GPU割り当てを消費しないよう、「ハードウェアアクセラレ�
 - **最終構造のCPU再計算・振動数計算をCPUで行う理由**: GPU4PySCFの解析的Hessian・分子軌道(cubegen)・Mulliken電荷計算の対応状況は、
   主にDFT向けに整備されており、HFでの対応状況やGPU上のSCFオブジェクトをそのまま渡せるかが確認できていない。また、Hessian計算は
   メモリを多く使い、Colab無料枠のT4(VRAM約15GB)ではメモリ不足になりやすい。確実に動くCPU版に、一度変換する。
+- **エネルギー一点計算のGPU利用**: GPU4PySCFのSCFは、CPUでのSCFの初期密度行列を作るためだけに使う。画面に出すエネルギー・
+  分子軌道・電荷・moldenは、CPUのSCFの結果である。GPUでの計算が失敗した場合は、初期値なしのCPUの計算に切り替える。
 - **SCFが収束しない場合**: `engine.run_scf()`が、レベルシフト付きで自動的に1回やり直す。それでも収束しなければ、画面に日本語の原因・対策を表示する。
 - **moldenファイル**: MacMolPltが分子軌道の等値面表示に対応しているのはデカルト型のガウス関数だけのため、`mol.cart = True`(6D/10F)で出力する。
   実際にMacMolPltで開いての確認は、できていない。表示できない場合は、`.molden`の中身([Atoms]・[GTO]・[MO])から原因を調べる。
@@ -819,7 +836,7 @@ GPU割り当てを消費しないよう、「ハードウェアアクセラレ�
     - 目的: 設定読込みを一元化し、ファイルが無いときは配置を確認する日本語メッセージの `FileNotFoundError` にする
     - 呼出先: `CONFIG_DIR`（定数）
     - 呼出元: `common_backend.runtime.choose_requirements_file`、`common_backend.runtime.environment_report`、`gui.builder_screen.BuilderPanel.__init__`、`gui.builder_screen.StructurePreview.render`、`gui.pyscf_screen.build_app`、`gui.uma_screen.build_app`、`pyscf_backend.engine._load_basis`、`pyscf_backend.engine._load_functional`、`uma_backend.uma_engine.load_predictor`
-    - 関連テスト: `tests/test_builder_geometry.py`、`tests/test_colab_runtime.py`、`tests/test_config.py`、`tests/test_config_loader.py`、`tests/test_gamess_input.py`、`tests/test_pipeline.py`、`tests/test_pyscf_notebook.py`、`tests/test_pyscf_screen.py`、`tests/test_runtime.py`、`tests/test_uma_config.py`
+    - 関連テスト: `tests/test_builder_geometry.py`、`tests/test_colab_runtime.py`、`tests/test_config.py`、`tests/test_config_loader.py`、`tests/test_gamess_input.py`、`tests/test_pipeline.py`、`tests/test_purpose_views.py`、`tests/test_pyscf_notebook.py`、`tests/test_pyscf_screen.py`、`tests/test_runtime.py`、`tests/test_uma_config.py`
 
 - `cube.py`
 
@@ -863,7 +880,7 @@ GPU割り当てを消費しないよう、「ハードウェアアクセラレ�
   - `HARTREE_TO_EV`
     - 目的: エネルギーの単位換算（1 Hartree = 27.211386245988 eV、CODATA 2018）を 1 か所で定義する。`uma_backend`・`pyscf_backend` は、Hartree と eV の換算に、この定数だけを使う
     - 呼出先: なし
-    - 呼出元: `pyscf_backend.analysis_pyscf.orbital_choices`（定数）、`uma_backend.uma_freq.run_frequency_analysis`（定数）、`uma_backend.uma_optimize.run_geometry_optimization`（定数）
+    - 呼出元: `gui.purpose_views.SinglePointView.show`（定数）、`pyscf_backend.analysis_pyscf.orbital_choices`（定数）、`pyscf_backend.pipeline._run_single_point`（定数）、`uma_backend.uma_freq.run_frequency_analysis`（定数）、`uma_backend.uma_optimize.run_geometry_optimization`（定数）
     - 関連テスト: `tests/test_analysis_pyscf.py`、`tests/test_energy.py`、`tests/test_uma_freq.py`、`tests/test_uma_optimize.py`
 
   - `relative_energies_kcal(energies_hartree) -> list[float]`
@@ -1076,6 +1093,19 @@ GPU割り当てを消費しないよう、「ハードウェアアクセラレ�
     - 呼出元: なし
     - 関連テスト: `tests/test_gui_parts.py`、`tests/test_optimization.py`、`tests/test_writer_xyz.py`
 
+- `purposes.py`
+
+  「計算目的」の設定(`config/purposes.yaml`)と、実行する関数の対応表の検証。画面にも計算エンジンにも依存しない。
+
+  - `validate_purpose_handlers(purposes, handlers) -> None`
+    - 引数: YAMLの項目のリスト、`key` → 関数の辞書
+    - 戻り値: なし
+    - 目的: 設定の項目と対応表の食い違いを、画面の起動時に見つける
+    - 例外: `key`の重複、関数がない`key`、設定にない`key`があるときは`ValueError`
+    - 呼出先: なし
+    - 呼出元: `gui.pyscf_screen.build_app`
+    - 関連テスト: `tests/test_purposes.py`
+
 - `runtime.py`
 
   計算を実行する環境（GPU の有無・Colab のランタイムの版）の判定。画面にも計算エンジンにも依存しない。`nvidia_gpu_detected`（GPU ランタイムが割り当てられているか）と `torch_cuda_available`（PyTorch が CUDA を使えるか）は、答える問いが違う。PySCF 版は、GPU4PySCF を読み込む前に決めるため前者を、UMA 版は、推論が torch で動くため後者を使う。
@@ -1145,6 +1175,18 @@ GPU割り当てを消費しないよう、「ハードウェアアクセラレ�
     - 呼出元: `ColabApp.ipynb`、`ColabApp_UMA.ipynb`
     - 関連テスト: `tests/test_runtime.py`
 
+- `single_point.py`
+
+  エネルギー一点計算の結果の入れ物。PySCF にも ASE にも UMA にも依存しない。
+
+  - `SinglePointResult()`
+    - 引数: なし
+    - 戻り値: `symbols`(元素記号のリスト)、`coords`(座標 [Å])、`energy_hartree`(全エネルギー [Hartree])、`elapsed_seconds`(所要時間 [秒])を持つ結果
+    - 目的: エネルギー一点計算の結果を入れる、PySCF版・UMA版で共通のクラス
+    - 呼出先: なし
+    - 呼出元: `pyscf_backend.pipeline._run_single_point`
+    - 関連テスト: `tests/test_pipeline.py`
+
 - `version.py`
 
   リポジトリ全体のリリース番号 `__version__`（Git タグと同じ値）を 1 か所だけで定義する。画面のタイトル（`gui.pyscf_screen`・`gui.uma_screen`）、`pyscf_backend.pipeline`・`uma_backend.uma_pipeline` の出力 xyz のコメント、UMA 版の計算ログ、README との整合検査が、この値を直接 import して使う（`pyscf_backend`・`uma_backend` には別名を置かない）。更新手順は「バージョン管理・ブランチ運用」の「バージョン番号（`__version__`）の更新」を参照する。
@@ -1152,7 +1194,7 @@ GPU割り当てを消費しないよう、「ハードウェアアクセラレ�
   - `__version__`
     - 目的: リポジトリ全体のリリース番号（Git タグと同じ値）を保持する
     - 呼出先: なし
-    - 呼出元: `gui.builder_screen.BuilderPanel._inp_text`（定数）、`gui.builder_screen.BuilderPanel._xyz_text`（定数）、`gui.pyscf_screen.PyscfScreen.title_html`（定数）、`gui.uma_screen.UmaScreen.title_html`（定数）、`pyscf_backend.pipeline.run_calculation`（定数）、`uma_backend.uma_pipeline.run_calculation`（定数）
+    - 呼出元: `gui.builder_screen.BuilderPanel._inp_text`（定数）、`gui.builder_screen.BuilderPanel._xyz_text`（定数）、`gui.pyscf_screen.PyscfScreen.title_html`（定数）、`gui.uma_screen.UmaScreen.title_html`（定数）、`pyscf_backend.pipeline._run_geometry_optimization`（定数）、`pyscf_backend.pipeline._run_single_point`（定数）、`uma_backend.uma_pipeline.run_calculation`（定数）
     - 関連テスト: `tests/test_pipeline.py`、`tests/test_readme.py`、`tests/test_uma_pipeline.py`、`tests/test_version_sync.py`
 
 - `vibration.py`
@@ -1234,7 +1276,7 @@ GPU割り当てを消費しないよう、「ハードウェアアクセラレ�
     - 戻り値: なし
     - 目的: 最終構造 XYZ を保存する
     - 呼出先: `_format_xyz_block`
-    - 呼出元: `write_optimization_outputs`
+    - 呼出元: `write_optimization_outputs`、`pyscf_backend.pipeline._run_single_point`
     - 関連テスト: `tests/test_writer_xyz.py`
 
   - `write_trajectory(symbols, coords_history, filepath: str, energies = None) -> None`
@@ -1250,7 +1292,7 @@ GPU割り当てを消費しないよう、「ハードウェアアクセラレ�
     - 戻り値: 最終構造とトラジェクトリのパス
     - 目的: 構造最適化の標準の出力 2 ファイルを同じ名前・形式で書き出す
     - 呼出先: `FINAL_STRUCTURE_FILENAME`（定数）、`write_final_structure`、`TRAJECTORY_FILENAME`（定数）、`write_trajectory`
-    - 呼出元: `pyscf_backend.pipeline.run_calculation`、`uma_backend.uma_pipeline.run_calculation`
+    - 呼出元: `pyscf_backend.pipeline._run_geometry_optimization`、`uma_backend.uma_pipeline.run_calculation`
     - 関連テスト: `tests/test_optimization.py`、`tests/test_writer_xyz.py`
 
   - `xyz_string(symbols, coords, comment: str = "") -> str`
@@ -2185,10 +2227,10 @@ GPU割り当てを消費しないよう、「ハードウェアアクセラレ�
 
 - `calculation_screen.py`
 
-  計算の画面（PySCF 版・UMA 版）に共通する組み立てと、実行ボタンを押したあとの手順（前回の結果の消去、入力の読込みと検証、計算、完了の表示、結果の表示とダウンロード、例外の表示）を持つ。計算エンジンのパッケージは import しない。実行ボタンは計算中は無効化して二重実行を防ぐ。子クラスは `CALLBACK_PREFIX`・`DOWNLOAD_DESCRIPTION_WIDTH` と抽象メソッドを定める。画面に表示する文面は子クラスが持つ。
+  計算の画面（PySCF 版・UMA 版）に共通する組み立てと、実行ボタンを押したあとの手順（前回の結果の消去、入力の読込みと検証、計算、完了の表示、結果の表示とダウンロード、例外の表示）と、「計算目的」の選択欄を持つ。計算エンジンのパッケージは import しない。実行ボタンは計算中は無効化して二重実行を防ぐ。子クラスは `CALLBACK_PREFIX`・`DOWNLOAD_DESCRIPTION_WIDTH` と抽象メソッドを定める。画面に表示する文面は子クラスが持つ。
 
-  - `CalculationScreen(defaults: dict)`
-    - 引数: 設定（`gui_defaults` と `validation` を持つ辞書）
+  - `CalculationScreen(defaults: dict, purposes: list = None)`
+    - 引数: 設定（`gui_defaults` と `validation` を持つ辞書）、計算目的の一覧（省略すると、選択欄を置かず、構造最適化だけを行う）
     - 戻り値: 画面の基底クラス（抽象クラス）
     - 目的: 画面の組み立てと実行の手順を共通化する
     - 呼出先: なし
@@ -2201,6 +2243,14 @@ GPU割り当てを消費しないよう、「ハードウェアアクセラレ�
       - 目的: 構造ビルダー、入力欄、実行ボタン、ログ欄、可視化欄、ダウンロード欄を組み立てる
       - 呼出先: `CalculationScreen._build_input_box`、`CalculationScreen._build_result_box`、`gui.parts.DownloadPanel`、`CalculationScreen._on_run_clicked`（コールバックとして登録）
       - 呼出元: なし
+      - 関連テスト: なし
+
+    - `purpose_key`（プロパティ）
+      - 引数: なし
+      - 戻り値: 選ばれている計算目的の `key`（選択欄がない画面は `geometry_optimization`）
+      - 目的: 実行する処理と、結果の表示を決める
+      - 呼出先: なし
+      - 呼出元: `CalculationScreen._select_view`（属性として参照）、`CalculationScreen._show_results`（属性として参照）
       - 関連テスト: なし
 
     - `title_html()`
@@ -2270,8 +2320,8 @@ GPU割り当てを消費しないよう、「ハードウェアアクセラレ�
     - `reset_results()`
       - 引数: なし
       - 戻り値: なし
-      - 目的: グラフ・振動アニメーション・ダウンロードの表示を消す
-      - 呼出先: なし
+      - 目的: すべての計算目的の表示とダウンロードの表示を消し、選ばれている計算目的の表示欄だけを出す
+      - 呼出先: `CalculationScreen._select_view`、`gui.purpose_views.OptimizationView.reset`、`gui.purpose_views.SinglePointView.reset`
       - 呼出元: `CalculationScreen._run`
       - 関連テスト: なし
 
@@ -2279,16 +2329,32 @@ GPU割り当てを消費しないよう、「ハードウェアアクセラレ�
       - 引数: なし
       - 戻り値: 入力欄の `VBox`
       - 目的: ①の入力欄と構造ビルダーを作る内部メソッド
-      - 呼出先: `CalculationScreen.title_html`、`gui.parts.ChargeInput`、`gui.parts.MultiplicityInput`、`gui.builder_screen.ConditionSync`、`gui.builder_screen.StructurePreview`、`gui.parts.StructureFileInput`、`gui.builder_screen.StructurePreview.render_structure`（コールバックとして登録）、`gui.builder_screen.BuilderPanel`、`CalculationScreen._apply_built_structure`（コールバックとして登録）、`CalculationScreen.create_engine_widgets`
+      - 呼出先: `CalculationScreen.title_html`、`gui.parts.ChargeInput`、`gui.parts.MultiplicityInput`、`gui.builder_screen.ConditionSync`、`gui.builder_screen.StructurePreview`、`gui.parts.StructureFileInput`、`gui.builder_screen.StructurePreview.render_structure`（コールバックとして登録）、`gui.builder_screen.BuilderPanel`、`CalculationScreen._apply_built_structure`（コールバックとして登録）、`CalculationScreen.create_engine_widgets`、`gui.parts.dropdown_from_list`、`CalculationScreen._on_purpose_changed`
       - 呼出元: `CalculationScreen.build`
       - 関連テスト: なし
 
     - `_build_result_box()`
       - 引数: なし
       - 戻り値: 可視化欄の `VBox`
-      - 目的: ③の可視化欄を作る内部メソッド
-      - 呼出先: `gui.builder_screen.StructurePreview`、`gui.parts.EnergyStructureViewer`、`gui.builder_screen.StructurePreview.render`（コールバックとして登録）、`gui.parts.VibrationViewer`、`CalculationScreen.create_result_widgets`
+      - 目的: ③の可視化欄（計算目的ごとの表示と、エンジン固有の表示）を作る内部メソッド
+      - 呼出先: `gui.builder_screen.StructurePreview`、`gui.purpose_views.create_views`、`gui.builder_screen.StructurePreview.render`（コールバックとして登録）、`CalculationScreen._select_view`、`CalculationScreen.create_result_widgets`
       - 呼出元: `CalculationScreen.build`
+      - 関連テスト: なし
+
+    - `_select_view()`
+      - 引数: なし
+      - 戻り値: なし
+      - 目的: ③の欄に、選ばれている計算目的の表示だけを出す内部メソッド
+      - 呼出先: `CalculationScreen.purpose_key`（属性として参照）
+      - 呼出元: `CalculationScreen._build_result_box`、`CalculationScreen.reset_results`
+      - 関連テスト: なし
+
+    - `_on_purpose_changed(change=None)`
+      - 引数: ipywidgets の値変更通知（使わない）
+      - 戻り値: なし
+      - 目的: 振動数計算ができない計算目的では、チェックを外して無効にする。できる計算目的に戻したら、前の値にする
+      - 呼出先: なし
+      - 呼出元: `CalculationScreen._build_input_box`
       - 関連テスト: なし
 
     - `_apply_built_structure(content, filename, charge, multiplicity)`
@@ -2318,8 +2384,8 @@ GPU割り当てを消費しないよう、「ハードウェアアクセラレ�
     - `_show_results(result, filename)`
       - 引数: 計算結果、入力ファイル名
       - 戻り値: なし
-      - 目的: グラフ・振動・エンジン固有の結果・ダウンロード項目を表示する
-      - 呼出先: `CalculationScreen.show_engine_results`、`gui.outputs.xyz_download_items`、`CalculationScreen.extra_download_items`、`gui.outputs.default_download_stem`
+      - 目的: 計算目的ごとの表示・エンジン固有の結果・ダウンロード項目を表示する
+      - 呼出先: `CalculationScreen.purpose_key`（属性として参照）、`CalculationScreen.show_engine_results`、`CalculationScreen.extra_download_items`、`gui.outputs.default_download_stem`、`gui.purpose_views.OptimizationView.download_items`、`gui.purpose_views.OptimizationView.show`、`gui.purpose_views.SinglePointView.download_items`、`gui.purpose_views.SinglePointView.show`
       - 呼出元: `CalculationScreen._run`
       - 関連テスト: なし
 
@@ -2469,7 +2535,7 @@ GPU割り当てを消費しないよう、「ハードウェアアクセラレ�
 
 - `outputs.py`
 
-  ipywidgets 本体に依存しない、GUI の「出力」（ダウンロード）まわりの関数。ファイル名の整形と既定名、最終構造・トラジェクトリのダウンロード項目。
+  ipywidgets 本体に依存しない、GUI の「出力」（ダウンロード）まわりの関数。ファイル名の整形と既定名、最終構造・トラジェクトリと一点計算の構造のダウンロード項目。
 
   - `sanitize_filename_stem(raw: str) -> str`
     - 引数: 任意のファイル名幹
@@ -2492,7 +2558,15 @@ GPU割り当てを消費しないよう、「ハードウェアアクセラレ�
     - 戻り値: `DownloadPanel.show` に渡す項目（説明、パス、ダウンロード名の末尾、ボタン名）2 件
     - 目的: 両 GUI で共通の 2 つのダウンロード項目を 1 か所で定義する。エンジンごとの項目（molden・計算ログ）は呼出元が足す
     - 呼出先: なし
-    - 呼出元: `gui.calculation_screen.CalculationScreen._show_results`
+    - 呼出元: `gui.purpose_views.OptimizationView.download_items`
+    - 関連テスト: `tests/test_gui_output.py`
+
+  - `single_point_download_items(xyz_path: str) -> list[tuple[str, str, str, str]]`
+    - 引数: 一点計算の構造ファイルのパス
+    - 戻り値: `DownloadPanel.show` に渡す項目 1 件
+    - 目的: エネルギー一点計算の構造のダウンロード項目を定義する
+    - 呼出先: なし
+    - 呼出元: `gui.purpose_views.SinglePointView.download_items`
     - 関連テスト: `tests/test_gui_output.py`
 
 - `parts.py`
@@ -2504,7 +2578,7 @@ GPU割り当てを消費しないよう、「ハードウェアアクセラレ�
     - 戻り値: ドロップダウン
     - 目的: YAML の選択肢を画面へ変換する
     - 呼出先: なし
-    - 呼出元: `gui.pyscf_screen.PyscfScreen.create_engine_widgets`、`gui.uma_screen.UmaScreen.create_engine_widgets`
+    - 呼出元: `gui.calculation_screen.CalculationScreen._build_input_box`、`gui.pyscf_screen.PyscfScreen.create_engine_widgets`、`gui.uma_screen.UmaScreen.create_engine_widgets`
     - 関連テスト: `tests/test_gui_parts.py`
 
   - `ChargeInput(value: int = 0, description: str = "電荷")`
@@ -2637,7 +2711,7 @@ GPU割り当てを消費しないよう、「ハードウェアアクセラレ�
     - 目的: エネルギー点、スライダー、対応構造を同期する。配置は、左に構造（幅 510px）、右にグラフ（480×400）とスライダーで、画面の幅が足りないときは上下に折り返す。構造表示は `structure_renderer` で作る（画面は、原子を選択でき、結合長・結合角・二面角を表示する `gui.builder_screen.StructurePreview.render` を渡す。省略すると、原子を選択できない `plot_common.render_single_structure`）。表示する構造を切り替えると、表示が作り直されるため、原子の選択も解除される
     - 技術選定: SVG のクリック連携とスライダーの双方を提供し、通信失敗時も構造選択を可能にする。原子の選択と数値の表示は、渡された表示が行う（`gui/parts.py` は `builder_backend` を呼び出せないため、結合の推定を含む表示は、呼び出し側から渡す）。
     - 呼出先: `default_step_label`（コールバックとして登録）、`EnergyStructureViewer._on_slider_changed`（コールバックとして登録）、`gui.colab_widgets.register_callback`、`EnergyStructureViewer._on_plot_clicked`（コールバックとして登録）
-    - 呼出元: `gui.calculation_screen.CalculationScreen._build_result_box`
+    - 呼出元: `gui.purpose_views.OptimizationView.__init__`
     - 関連テスト: `tests/test_gui_parts.py`
     - `show(result) -> None`
       - 引数: `energies` と `coords_history` を持つ最適化結果
@@ -2687,7 +2761,7 @@ GPU割り当てを消費しないよう、「ハードウェアアクセラレ�
     - 戻り値: `widget` 属性でモード選択と表示ボタンを公開する部品
     - 目的: 振動数解析結果に基づく振動アニメーションを表示する
     - 呼出先: `VibrationViewer._on_button_clicked`（コールバックとして登録）
-    - 呼出元: `gui.calculation_screen.CalculationScreen._build_result_box`
+    - 呼出元: `gui.purpose_views.OptimizationView.__init__`
     - 関連テスト: `tests/test_gui_parts.py`
     - `reset() -> None`
       - 引数: なし
@@ -2815,9 +2889,85 @@ GPU割り当てを消費しないよう、「ハードウェアアクセラレ�
     - 呼出元: `gui.pyscf_screen.OrbitalChargeViewer._render_charges`
     - 関連テスト: `tests/test_plot_common.py`、`tests/test_pyscf_screen.py`、`tests/test_visualizer.py`
 
+- `purpose_views.py`
+
+  「計算目的」ごとの、結果の表示（③の欄の一部）と、構造のダウンロード項目。PySCF 版・UMA 版で共通で、計算エンジンのパッケージは import しない。
+
+  - `OptimizationView(callback_prefix, step_label=None, structure_renderer=None)`
+    - 引数: エネルギーグラフのコールバック名の接頭辞、構造表示の見出しを作る関数、構造表示を作る関数
+    - 戻り値: `widget`・`energy_viewer`・`vib_viewer` を持つ表示
+    - 目的: 構造最適化のエネルギー収束グラフと振動アニメーションを表示する
+    - 呼出先: `gui.parts.EnergyStructureViewer`、`gui.parts.VibrationViewer`
+    - 呼出元: `create_views`
+    - 関連テスト: なし
+
+    - `reset()`
+      - 引数: なし
+      - 戻り値: なし
+      - 目的: グラフと振動アニメーションの表示を消す
+      - 呼出先: なし
+      - 呼出元: `gui.calculation_screen.CalculationScreen.reset_results`
+      - 関連テスト: なし
+
+    - `show(result)`
+      - 引数: 構造最適化の計算結果
+      - 戻り値: なし
+      - 目的: グラフと振動の操作部を表示する
+      - 呼出先: なし
+      - 呼出元: `gui.calculation_screen.CalculationScreen._show_results`
+      - 関連テスト: なし
+
+    - `download_items(result)`
+      - 引数: 構造最適化の計算結果
+      - 戻り値: 最終構造とトラジェクトリのダウンロード項目
+      - 目的: 構造のダウンロード項目を返す
+      - 呼出先: `gui.outputs.xyz_download_items`
+      - 呼出元: `gui.calculation_screen.CalculationScreen._show_results`
+      - 関連テスト: なし
+
+  - `SinglePointView()`
+    - 引数: なし
+    - 戻り値: `widget`（HTML）を持つ表示
+    - 目的: エネルギー一点計算の全エネルギーを表示する
+    - 呼出先: なし
+    - 呼出元: `create_views`
+    - 関連テスト: なし
+
+    - `reset()`
+      - 引数: なし
+      - 戻り値: なし
+      - 目的: 表示を消す
+      - 呼出先: なし
+      - 呼出元: `gui.calculation_screen.CalculationScreen.reset_results`
+      - 関連テスト: なし
+
+    - `show(result)`
+      - 引数: `sp_result` を持つ計算結果
+      - 戻り値: なし
+      - 目的: 全エネルギーを Hartree と eV で表示する
+      - 呼出先: `common_backend.energy.HARTREE_TO_EV`（定数）
+      - 呼出元: `gui.calculation_screen.CalculationScreen._show_results`
+      - 関連テスト: なし
+
+    - `download_items(result)`
+      - 引数: `xyz_path` を持つ計算結果
+      - 戻り値: 構造のダウンロード項目
+      - 目的: 構造のダウンロード項目を返す
+      - 呼出先: `gui.outputs.single_point_download_items`
+      - 呼出元: `gui.calculation_screen.CalculationScreen._show_results`
+      - 関連テスト: なし
+
+  - `create_views(callback_prefix, step_label=None, structure_renderer=None) -> dict`
+    - 引数: `OptimizationView` に渡す値
+    - 戻り値: 計算目的の `key` → 表示の辞書
+    - 目的: 画面が持つ表示を 1 か所で定義する
+    - 呼出先: `OptimizationView`、`SinglePointView`
+    - 呼出元: `gui.calculation_screen.CalculationScreen._build_result_box`
+    - 関連テスト: `tests/test_purpose_views.py`
+
 - `pyscf_screen.py`
 
-  PySCF 版の画面。`gui.calculation_screen.CalculationScreen` の子クラスで、計算手法・基底関数の選択、分子軌道・原子電荷の表示、PySCF の呼び出し、表示する文面を持つ。計算の流れは `pyscf_backend/pipeline.py` に委譲する。構造最適化が未収束の場合は、完了の表示の代わりに警告を表示する（結果の表示とダウンロードは行う）。
+  PySCF 版の画面。`gui.calculation_screen.CalculationScreen` の子クラスで、計算手法・基底関数の選択、分子軌道・原子電荷の表示、PySCF の呼び出し、表示する文面を持つ。計算目的ごとの計算の流れは `pyscf_backend/pipeline.py` に委譲する。構造最適化が未収束の場合は、完了の表示の代わりに警告を表示する（結果の表示とダウンロードは行う）。
 
   - `OrbitalChargeViewer()`
     - 引数: なし
@@ -2878,7 +3028,7 @@ GPU割り当てを消費しないよう、「ハードウェアアクセラレ�
   - `PyscfScreen(defaults: dict, purposes: list, functionals: list, basis_items: list)`
     - 引数: 設定と選択肢
     - 戻り値: PySCF 版の画面
-    - 目的: 共通の画面に PySCF 固有の部分を定める。計算目的の選択は計算に使っていない
+    - 目的: 共通の画面に PySCF 固有の部分を定める
     - 呼出先: なし
     - 呼出元: `build_app`
     - 関連テスト: なし
@@ -2893,7 +3043,7 @@ GPU割り当てを消費しないよう、「ハードウェアアクセラレ�
 
     - `create_engine_widgets()`
       - 引数: なし
-      - 戻り値: 計算目的・計算手法・基底関数の選択欄
+      - 戻り値: 計算手法・基底関数の選択欄
       - 目的: 入力欄を作る
       - 呼出先: `gui.parts.dropdown_from_list`
       - 呼出元: なし
@@ -2926,8 +3076,8 @@ GPU割り当てを消費しないよう、「ハードウェアアクセラレ�
     - `report_completion(result)`
       - 引数: 計算結果
       - 戻り値: なし
-      - 目的: 収束の有無に応じて表示する
-      - 呼出先: なし
+      - 目的: 一点計算の結果と収束した最適化は完了を、未収束の最適化は警告を表示する
+      - 呼出先: `pyscf_backend.pipeline.SinglePointCalculationResult`（コールバックとして登録）
       - 呼出元: なし
       - 関連テスト: なし
 
@@ -2958,8 +3108,8 @@ GPU割り当てを消費しないよう、「ハードウェアアクセラレ�
   - `build_app() -> ipywidgets.VBox`
     - 引数: なし
     - 戻り値: 完成した PySCF GUI
-    - 目的: YAML 設定を読み、`PyscfScreen` で画面を組み立てる
-    - 呼出先: `common_backend.config_loader.load_yaml`、`PyscfScreen`
+    - 目的: YAML 設定を読み、計算目的の設定を検証して、`PyscfScreen` で画面を組み立てる
+    - 呼出先: `common_backend.config_loader.load_yaml`、`common_backend.purposes.validate_purpose_handlers`、`pyscf_backend.pipeline.PURPOSE_HANDLERS`（定数）、`PyscfScreen`
     - 呼出元: `ColabApp.ipynb`
     - 関連テスト: なし
 
@@ -3104,13 +3254,21 @@ PySCF を計算エンジンとする ab initio 計算パッケージ。`common_b
     - 呼出元: `build_scf`
     - 関連テスト: なし
 
+  - `to_numpy(arr) -> numpy.ndarray`
+    - 引数: NumPy または CuPy の配列
+    - 戻り値: CPU 上の NumPy 配列
+    - 目的: GPU4PySCF が返す CuPy 配列を、CPU に転送して NumPy 配列にそろえる
+    - 呼出先: なし
+    - 呼出元: `pyscf_backend.optimize.run_geometry_optimization`、`pyscf_backend.pipeline._gpu_initial_density`
+    - 関連テスト: `tests/test_engine.py`、`tests/test_pipeline.py`
+
   - `build_scf(mol, functional_key: str, try_gpu: bool = True) -> tuple[object, bool, str]`
     - 引数: Mole、手法キー、GPU 試行フラグ
     - 戻り値: SCF オブジェクト、GPU 使用有無、表示用メッセージ
     - 目的: HF/DFT と閉殻/開殻を選び SCF を初期化する
     - 技術選定: GPU 初期化失敗は計算を中断せず CPU にフォールバックする
     - 呼出先: `_load_functional`、`_try_import_gpu4pyscf`
-    - 呼出元: `pyscf_backend.optimize.run_geometry_optimization`、`pyscf_backend.pipeline.run_calculation`
+    - 呼出元: `pyscf_backend.optimize.run_geometry_optimization`、`pyscf_backend.pipeline._gpu_initial_density`、`pyscf_backend.pipeline._run_final_scf`
     - 関連テスト: `tests/test_engine.py`、`tests/test_pipeline.py`
 
   - `run_scf(mf, defaults: dict, dm0 = None) -> object`
@@ -3118,7 +3276,7 @@ PySCF を計算エンジンとする ab initio 計算パッケージ。`common_b
     - 戻り値: 収束済み SCF オブジェクト
     - 目的: 既定条件で SCF を実行し、失敗時は緩和条件とレベルシフトで一度再試行する
     - 呼出先: `SCFConvergenceError`
-    - 呼出元: `pyscf_backend.pipeline.run_calculation`
+    - 呼出元: `pyscf_backend.pipeline._gpu_initial_density`、`pyscf_backend.pipeline._run_final_scf`
     - 関連テスト: `tests/test_engine.py`、`tests/test_pipeline.py`
 
 - `optimize.py`
@@ -3130,14 +3288,6 @@ PySCF を計算エンジンとする ab initio 計算パッケージ。`common_b
     - 呼出先: なし
     - 呼出元: `run_geometry_optimization`
     - 関連テスト: `tests/test_optimization.py`、`tests/test_optimize_writer.py`、`tests/test_pipeline.py`
-
-  - `_to_numpy(arr) -> numpy.ndarray`
-    - 引数: NumPy または CuPy の配列
-    - 戻り値: CPU 上の NumPy 配列
-    - 目的: GPU4PySCF が返す CuPy 配列を、CPU に転送して NumPy 配列にそろえる内部補助関数
-    - 呼出先: なし
-    - 呼出元: `run_geometry_optimization`
-    - 関連テスト: `tests/test_optimize_writer.py`
 
   - `_make_callback(result: OptimizationResult) -> callable`
     - 引数: 結果を入れる `OptimizationResult`
@@ -3153,8 +3303,8 @@ PySCF を計算エンジンとする ab initio 計算パッケージ。`common_b
     - 目的: geomeTRIC による構造最適化と履歴記録を行う。未収束の場合は `converged=False` の結果を返し、計算自体の失敗は `RuntimeError` を送出する
     - 実装上の注意: `geometric_solver.optimize()` は未収束でも構造だけを返すため、収束の成否も返す `geometric_solver.kernel()` を使う
     - 技術選定: 内部座標を使う geomeTRIC を採用し、有機分子の収束性を優先する
-    - 呼出先: `OptimizationResult`、`pyscf_backend.engine.build_scf`、`_make_callback`、`_to_numpy`
-    - 呼出元: `pyscf_backend.pipeline.run_calculation`
+    - 呼出先: `OptimizationResult`、`pyscf_backend.engine.build_scf`、`_make_callback`、`pyscf_backend.engine.to_numpy`
+    - 呼出元: `pyscf_backend.pipeline._run_geometry_optimization`
     - 関連テスト: `tests/test_pipeline.py`
 
 - `freq.py`
@@ -3189,7 +3339,7 @@ PySCF を計算エンジンとする ab initio 計算パッケージ。`common_b
     - 目的: Hessian、調和振動数、ZPE と自由エネルギーを計算する
     - 技術選定: GPU Hessian は十分に検証されていないため CPU PySCF を用いる
     - 呼出先: `FrequencyResult`、`_get`、`_signed_wavenumber`、`common_backend.vibration.FrequencyResult.n_imaginary`
-    - 呼出元: `pyscf_backend.pipeline.run_calculation`
+    - 呼出元: `pyscf_backend.pipeline._run_geometry_optimization`
     - 関連テスト: `tests/test_freq.py`、`tests/test_pipeline.py`
 
 - `analysis_pyscf.py`
@@ -3259,37 +3409,89 @@ PySCF を計算エンジンとする ab initio 計算パッケージ。`common_b
 
 - `pipeline.py`
 
-  PySCF 版の計算の流れ。検証済みの構造 → 遷移金属の確認 → 構造最適化（GPU4PySCF・CPU を自動で切替）→ 最終構造での CPU 上の SCF 再計算 → 任意の振動数解析 → 出力ファイル（xyz・molden）の書出し。画面（ipywidgets）にも、アップロードされたファイルの扱いにも依存せず、進捗は `log` 関数（既定は `print`）で受け渡す。例外は捕まえずに送出し、利用者向けの文面への変換は GUI が行う。
+  PySCF 版の計算の流れ。検証済みの構造 → 遷移金属の確認 → 計算目的ごとの流れ。構造最適化は、構造最適化（GPU4PySCF・CPU を自動で切替）→ 最終構造での CPU 上の SCF 再計算 → 任意の振動数解析 → 出力ファイル（xyz・molden）の書出し。エネルギー一点計算は、（GPU ランタイムのみ）GPU4PySCF での SCF → CPU 上の SCF → 出力ファイル（xyz・molden）の書出し。画面（ipywidgets）にも、アップロードされたファイルの扱いにも依存せず、進捗は `log` 関数（既定は `print`）で受け渡す。例外は捕まえずに送出し、利用者向けの文面への変換は GUI が行う。
 
-  - `CalculationSettings(charge: int, multiplicity: int, functional_key: str, basis_key: str, do_frequency: bool = True, try_gpu: bool | None = None)`
+  - `CalculationSettings(charge: int, multiplicity: int, functional_key: str, basis_key: str, do_frequency: bool = True, try_gpu: bool | None = None, purpose_key: str = "geometry_optimization")`
     - 目的: 利用者が指定する計算条件を保持する。`try_gpu` が `None` のときは、GPU ランタイムかどうかを自動で判定する
     - 呼出先: なし
     - 呼出元: `gui.pyscf_screen.PyscfScreen.run_calculation`
     - 関連テスト: `tests/test_pipeline.py`
 
   - `CalculationResult(structure, opt_result, final_mol, mf_final, freq_result, final_symbols, final_coords, out_dir, final_xyz_path, traj_xyz_path, molden_path, total_seconds)`
-    - 目的: 計算結果（最適化結果、最終構造の Mole、CPU で収束させた SCF、振動数結果）と、書き出したファイルの場所を保持する。画面表示・ダウンロードにそのまま使う
+    - 目的: 構造最適化の計算結果（最適化結果、最終構造の Mole、CPU で収束させた SCF、振動数結果）と、書き出したファイルの場所を保持する。画面表示・ダウンロードにそのまま使う
     - 呼出先: なし
+    - 呼出元: `_run_geometry_optimization`
+    - 関連テスト: なし
+
+  - `SinglePointCalculationResult(structure, sp_result, final_mol, mf_final, final_symbols, final_coords, out_dir, xyz_path, molden_path, total_seconds)`
+    - 目的: エネルギー一点計算の結果（`SinglePointResult`、Mole、CPU で収束させた SCF）と、書き出したファイルの場所を保持する
+    - 呼出先: なし
+    - 呼出元: `gui.pyscf_screen.PyscfScreen.report_completion`（コールバックとして登録）、`_run_single_point`
+    - 関連テスト: `tests/test_pipeline.py`
+
+  - `_log_gpu_runtime(try_gpu: bool, log)`
+    - 引数: GPU を試すか、ログ出力関数
+    - 戻り値: なし
+    - 目的: GPU ランタイムの検出結果を `log` に出す内部補助関数
+    - 呼出先: なし
+    - 呼出元: `_run_geometry_optimization`、`_run_single_point`
+    - 関連テスト: なし
+
+  - `_run_final_scf(mol, functional_key: str, defaults: dict, dm0) -> object`
+    - 引数: Mole、手法キー、設定、初期密度行列（または `None`）
+    - 戻り値: CPU 上で収束させた SCF オブジェクト
+    - 目的: 分子軌道・電荷・molden の出力に使う SCF を、2 つの計算目的で同じ手順で求める内部補助関数
+    - 呼出先: `pyscf_backend.engine.build_scf`、`pyscf_backend.engine.run_scf`
+    - 呼出元: `_run_geometry_optimization`、`_run_single_point`
+    - 関連テスト: なし
+
+  - `_gpu_initial_density(mol, functional_key: str, defaults: dict, log) -> numpy.ndarray | None`
+    - 引数: Mole、手法キー、設定、ログ出力関数
+    - 戻り値: GPU の SCF で求めた密度行列。GPU4PySCF が使えない場合と、GPU の計算に失敗した場合は `None`
+    - 目的: 一点計算の CPU の SCF を速く収束させる初期値を作る内部補助関数。失敗しても計算は止めない
+    - 呼出先: `pyscf_backend.engine.build_scf`、`pyscf_backend.engine.run_scf`、`pyscf_backend.engine.to_numpy`
+    - 呼出元: `_run_single_point`
+    - 関連テスト: なし
+
+  - `_run_geometry_optimization(structure, mol, settings, defaults, try_gpu, log, t_total_start) -> CalculationResult`
+    - 引数: 構造、Mole、計算条件、設定、GPU を試すか、ログ出力関数、開始時刻
+    - 戻り値: 構造最適化の計算結果
+    - 目的: 構造最適化の流れを実行する内部関数
+    - 呼出先: `_log_gpu_runtime`、`pyscf_backend.optimize.run_geometry_optimization`、`_run_final_scf`、`pyscf_backend.freq.run_frequency_analysis`、`_log_thermochemistry`、`common_backend.version.__version__`（定数）、`common_backend.writer_xyz.write_optimization_outputs`、`pyscf_backend.writer_molden.write_molden`、`CalculationResult`
     - 呼出元: `run_calculation`
     - 関連テスト: なし
+
+  - `_run_single_point(structure, mol, settings, defaults, try_gpu, log, t_total_start) -> SinglePointCalculationResult`
+    - 引数: `_run_geometry_optimization` と同じ
+    - 戻り値: エネルギー一点計算の結果
+    - 目的: 構造を変えずに SCF を実行し、エネルギーと出力ファイル（xyz のコメントに計算条件とエネルギー）を作る内部関数。振動数計算はしない
+    - 呼出先: `_log_gpu_runtime`、`_gpu_initial_density`、`_run_final_scf`、`common_backend.single_point.SinglePointResult`、`common_backend.energy.HARTREE_TO_EV`（定数）、`common_backend.version.__version__`（定数）、`common_backend.writer_xyz.write_final_structure`、`pyscf_backend.writer_molden.write_molden`、`SinglePointCalculationResult`
+    - 呼出元: `run_calculation`
+    - 関連テスト: なし
+
+  - `PURPOSE_HANDLERS`
+    - 目的: 計算目的の `key` → 計算の流れを実行する関数の辞書
+    - 呼出先: なし
+    - 呼出元: `gui.pyscf_screen.build_app`（定数）、`run_calculation`（定数）
+    - 関連テスト: `tests/test_pipeline.py`
+
+  - `run_calculation(structure, settings: CalculationSettings, defaults: dict, log = print) -> CalculationResult | SinglePointCalculationResult`
+    - 引数: 読込みと入力検証が済んだ構造、計算条件、`config/defaults.yaml` の辞書、ログ出力関数
+    - 戻り値: 計算結果
+    - 目的: 共通の確認（計算目的・遷移金属）と Mole の構築の後、計算目的の関数を呼ぶ
+    - 技術選定: 計算の流れを画面から分け、PySCF や Colab なしで、段階の呼出し順序と受渡しを単体テストできるようにする
+    - 例外: 対応していない計算目的は `ValueError`、遷移金属を含む構造は `io_reader.StructureError`、SCF 不収束は `engine.SCFConvergenceError`、構造最適化の計算の失敗は `RuntimeError`。構造最適化の未収束は例外にせず、警告を `log` に渡し、xyz のコメントを「NOT CONVERGED structure」にして後続の処理を続ける
+    - 呼出先: `PURPOSE_HANDLERS`（定数）、`common_backend.runtime.nvidia_gpu_detected`、`pyscf_backend.engine.contains_transition_metal`、`common_backend.io_reader.StructureError`、`pyscf_backend.engine.build_mole`、`_run_geometry_optimization`、`_run_single_point`
+    - 呼出元: `gui.pyscf_screen.PyscfScreen.run_calculation`
+    - 関連テスト: `tests/test_pipeline.py`
 
   - `_log_thermochemistry(freq_result, defaults: dict, log)`
     - 引数: 振動数解析の結果、設定、ログ出力関数
     - 戻り値: なし
     - 目的: ZPE と自由エネルギー（温度・圧力・近似の説明を含む）を `log` に出す内部補助関数。求められなかった場合は何も出さない
     - 呼出先: `common_backend.energy.HARTREE_TO_KCAL_MOL`（定数）
-    - 呼出元: `run_calculation`
+    - 呼出元: `_run_geometry_optimization`
     - 関連テスト: なし
-
-  - `run_calculation(structure, settings: CalculationSettings, defaults: dict, log = print) -> CalculationResult`
-    - 引数: 読込みと入力検証が済んだ構造、計算条件、`config/defaults.yaml` の辞書、ログ出力関数
-    - 戻り値: 計算結果
-    - 目的: 上記の流れを最初から最後まで実行し、進捗・注意・所要時間・熱力学量を `log` へ出す
-    - 技術選定: 計算の流れを画面から分け、PySCF や Colab なしで、段階の呼出し順序と受渡しを単体テストできるようにする
-    - 例外: 遷移金属を含む構造は `io_reader.StructureError`、SCF 不収束は `engine.SCFConvergenceError`、構造最適化の計算の失敗は `RuntimeError`。構造最適化の未収束は例外にせず、警告を `log` に渡し、xyz のコメントを「NOT CONVERGED structure」にして後続の処理を続ける
-    - 呼出先: `common_backend.runtime.nvidia_gpu_detected`、`pyscf_backend.engine.contains_transition_metal`、`common_backend.io_reader.StructureError`、`pyscf_backend.engine.build_mole`、`pyscf_backend.optimize.run_geometry_optimization`、`pyscf_backend.engine.build_scf`、`pyscf_backend.engine.run_scf`、`pyscf_backend.freq.run_frequency_analysis`、`_log_thermochemistry`、`common_backend.version.__version__`（定数）、`common_backend.writer_xyz.write_optimization_outputs`、`pyscf_backend.writer_molden.write_molden`、`CalculationResult`
-    - 呼出元: `gui.pyscf_screen.PyscfScreen.run_calculation`
-    - 関連テスト: `tests/test_pipeline.py`
 
 - `visualizer_pyscf.py`
 
@@ -3320,7 +3522,7 @@ PySCF を計算エンジンとする ab initio 計算パッケージ。`common_b
     - 目的: 構造と分子軌道を Molden ファイルへ保存する
     - 技術選定: PySCF の版差を吸収するため高水準 API を順に試し、最後に低水準 API へフォールバックする
     - 呼出先: なし
-    - 呼出元: `pyscf_backend.pipeline.run_calculation`
+    - 呼出元: `pyscf_backend.pipeline._run_geometry_optimization`、`pyscf_backend.pipeline._run_single_point`
     - 関連テスト: `tests/test_optimize_writer.py`、`tests/test_pipeline.py`
 
 ### uma_backend
@@ -3584,7 +3786,7 @@ YAML に選択肢と既定値を置き、既存パイプライン内の手法・
 
 - `purposes.yaml`
 
-  PySCF GUI の計算目的の選択肢を定義する。`does_opt`・`allow_freq` は、2つ目の計算目的を追加するときのための項目で、現在のコードは読み込まない。
+  PySCF GUI の計算目的の選択肢を定義する。`key`・`label`・`supports_frequency`(振動数計算を併せて実行できるか)を持つ。`key` は、`pyscf_backend.pipeline.PURPOSE_HANDLERS` と `gui.purpose_views.create_views` の登録と一致させる。
 
 - `defaults.yaml`
 
@@ -3680,7 +3882,7 @@ YAML に選択肢と既定値を置き、既存パイプライン内の手法・
 
 - `test_optimize_writer.py`
 
-	対象: `pyscf_backend.optimize` の履歴記録の補助処理（GPU 配列の転送、コールバックの別名のキーと失敗時の警告）と `pyscf_backend.writer_molden.write_molden`（実物の PySCF。簡便関数がない場合の書出しを含む）。
+	対象: `pyscf_backend.optimize` の履歴記録の補助処理（コールバックの別名のキーと失敗時の警告）と `pyscf_backend.writer_molden.write_molden`（実物の PySCF。簡便関数がない場合の書出しを含む）。
 
 - `test_builder_screen.py`
 
@@ -3728,7 +3930,7 @@ YAML に選択肢と既定値を置き、既存パイプライン内の手法・
 
 - `test_engine.py`
 
-	対象: `pyscf_backend.engine`。遷移金属の判定（各周期の d ブロック元素と、隣接する主族元素の区別）、GPU ランタイムの判定が `engine` に残っていないこと、`build_mole`（電荷・スピン・デカルト型の基底）、`build_scf`（閉殻・開殻、HF・B3LYP、GPU4PySCF がある場合と初期化に失敗した場合）、`run_scf`（再試行と `SCFConvergenceError`、初期密度行列）を検証する。Mole・SCF は実物の PySCF で構築し（ない環境ではスキップ）、GPU4PySCF は代用品に差し替える。
+	対象: `pyscf_backend.engine`。遷移金属の判定（各周期の d ブロック元素と、隣接する主族元素の区別）、GPU ランタイムの判定が `engine` に残っていないこと、`build_mole`（電荷・スピン・デカルト型の基底）、`build_scf`（閉殻・開殻、HF・B3LYP、GPU4PySCF がある場合と初期化に失敗した場合）、`run_scf`（再試行と `SCFConvergenceError`、初期密度行列）、`to_numpy`（GPU 配列の転送）を検証する。Mole・SCF は実物の PySCF で構築し（ない環境ではスキップ）、GPU4PySCF は代用品に差し替える。
 
 - `test_freq.py`
 
@@ -3748,7 +3950,7 @@ YAML に選択肢と既定値を置き、既存パイプライン内の手法・
 
 - `test_gui_output.py`
 
-	対象: `gui.outputs.sanitize_filename_stem`, `default_download_stem`, `xyz_download_items`。ファイル名の禁止文字除去、日本語名、既定の結果名、ダウンロード項目の形を検証する。
+	対象: `gui.outputs.sanitize_filename_stem`, `default_download_stem`, `xyz_download_items`, `single_point_download_items`。ファイル名の禁止文字除去、日本語名、既定の結果名、ダウンロード項目の形を検証する。
 
 - `test_gui_parts.py`
 
@@ -3761,7 +3963,7 @@ Colab では、ファイル選択ボタンが画面に置かれていないこ�
 
 - `test_config.py`
 
-	対象: `common_backend.config_loader.load_yaml` と `config/purposes.yaml`, `functionals.yaml`, `basis_sets.yaml`, `defaults.yaml`。PySCF 用 YAML の必須キー、HF/B3LYP、基底関数、既定値を検証する。
+	対象: `common_backend.config_loader.load_yaml` と `config/purposes.yaml`, `functionals.yaml`, `basis_sets.yaml`, `defaults.yaml`。PySCF 用 YAML の必須キー、計算目的ごとの振動数計算の可否、HF/B3LYP、基底関数、既定値を検証する。
 
 - `test_notebooks_hidden_code.py`
 
@@ -3777,11 +3979,19 @@ Colab では、ファイル選択ボタンが画面に置かれていないこ�
 
 - `test_pipeline.py`
 
-	対象: `pyscf_backend.pipeline.CalculationSettings`, `CalculationResult`, `run_calculation`。2 通りで検証する。(1) `engine`・`optimize`・`freq`・`writer_molden`・`runtime` の関数だけを差し替え、段階の呼出し順序と引数（再計算は常に CPU、最適化時の密度行列を初期値に渡す）、振動数計算の有無、GPU の自動判定と明示指定、原子数の注意の閾値、遷移金属の拒否（計算前）、段階の例外がそのまま送出されること、出力ファイルの名前と中身、ログの内容を検証する。分子は実物の `pyscf.gto.Mole`、SCF オブジェクトは計算していない実物の RHF、構造・最適化結果・振動数結果は、実物のクラス（`common_backend.io_reader.Structure`・`pyscf_backend.optimize.OptimizationResult`・`pyscf_backend.freq.FrequencyResult`）を使う。(2) 実際の計算（`TestRealCalculation`）: 少し歪めた水（HF/3-21G）の構造最適化・CPU での再計算・振動数計算・出力（xyz・トラジェクトリ・molden）を、PySCF と geomeTRIC で、差し替えずに実際に走らせる（約 3 秒）。収束した構造（O-H 約 0.967 Å、H-O-H 約 108°）、虚振動がないこと、ZPE、出力ファイルの中身、ログ（熱力学量を含む）を検証する。最大ステップ数を1にした実際の計算（`TestRealUnconvergedOptimization`）で、未収束の結果と警告も検証する。最適化の内部で `TypeError` が発生した場合に、再実行せず `RuntimeError` にすることも検証する（`TestOptimizationFailure`）。(1) では、未収束の警告と xyz のコメント、熱力学量のログも検証する。GPU4PySCF を使う計算は、Colab 実機で確認する。PySCF・geomeTRIC が入っていない環境では、このファイルのテストをスキップする（遷移金属の拒否など PySCF を使わない部分を含む。）。
+	対象: `pyscf_backend.pipeline.CalculationSettings`, `CalculationResult`, `SinglePointCalculationResult`, `PURPOSE_HANDLERS`, `run_calculation`。2 通りで検証する。(1) `engine`・`optimize`・`freq`・`writer_molden`・`runtime` の関数だけを差し替え、段階の呼出し順序と引数（再計算は常に CPU、最適化時の密度行列を初期値に渡す）、振動数計算の有無、GPU の自動判定と明示指定、原子数の注意の閾値、遷移金属の拒否（計算前）、段階の例外がそのまま送出されること、出力ファイルの名前と中身、ログの内容を検証する。分子は実物の `pyscf.gto.Mole`、SCF オブジェクトは計算していない実物の RHF、構造・最適化結果・振動数結果は、実物のクラス（`common_backend.io_reader.Structure`・`pyscf_backend.optimize.OptimizationResult`・`pyscf_backend.freq.FrequencyResult`）を使う。(2) 実際の計算（`TestRealCalculation`）: 少し歪めた水（HF/3-21G）の構造最適化・CPU での再計算・振動数計算・出力（xyz・トラジェクトリ・molden）を、PySCF と geomeTRIC で、差し替えずに実際に走らせる（約 3 秒）。収束した構造（O-H 約 0.967 Å、H-O-H 約 108°）、虚振動がないこと、ZPE、出力ファイルの中身、ログ（熱力学量を含む）を検証する。最大ステップ数を1にした実際の計算（`TestRealUnconvergedOptimization`）で、未収束の結果と警告も検証する。最適化の内部で `TypeError` が発生した場合に、再実行せず `RuntimeError` にすることも検証する（`TestOptimizationFailure`）。(1) では、未収束の警告と xyz のコメント、熱力学量のログも検証する。一点計算は、(1) で最適化と振動数解析を呼ばないこと・出力ファイル・GPU の密度行列の受渡しと失敗時の切替・未対応の計算目的を、(2) で水のエネルギーが PySCF の直接の計算と一致し、構造が変わらないことを検証する。GPU4PySCF を使う計算は、Colab 実機で確認する。PySCF・geomeTRIC が入っていない環境では、このファイルのテストをスキップする（遷移金属の拒否など PySCF を使わない部分を含む。）。
+
+- `test_purposes.py`
+
+	対象: `common_backend.purposes.validate_purpose_handlers`。一致する場合と、関数がない・設定にない・重複した `key` の拒否を検証する。
+
+- `test_purpose_views.py`
+
+	対象: `gui.purpose_views.create_views`。`config/purposes.yaml` の全ての `key` に表示があること、結果がない状態での `reset` を、実物の ipywidgets で検証する。ライブラリがない環境ではスキップする。
 
 - `test_pyscf_screen.py`
 
-	対象: `gui.pyscf_screen.build_app`。実物の ipywidgets で画面を組み立て（`screen_harness.py`）、構造最適化の収束・未収束に応じた完了時の表示、分子軌道・原子電荷の表示と次の計算での消去、例外の種類ごとのエラー表示、構造ビルダーから受け取った構造・電荷・多重度を検証する（エラー表示の確認以外の計算は実物の PySCF・geomeTRIC）。必要なライブラリがない環境ではスキップする。
+	対象: `gui.pyscf_screen.build_app`。実物の ipywidgets で画面を組み立て（`screen_harness.py`）、構造最適化の収束・未収束に応じた完了時の表示、一点計算を選んだときの振動数計算の無効化・結果の表示欄の切り替え・ダウンロード項目、分子軌道・原子電荷の表示と次の計算での消去、例外の種類ごとのエラー表示、構造ビルダーから受け取った構造・電荷・多重度を検証する（エラー表示の確認以外の計算は実物の PySCF・geomeTRIC）。必要なライブラリがない環境ではスキップする。
 
 - `test_pyscf_notebook.py`
 

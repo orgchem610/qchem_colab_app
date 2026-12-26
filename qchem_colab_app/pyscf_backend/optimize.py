@@ -40,14 +40,6 @@ class OptimizationResult(optimization.OptimizationResult):
         self.dm0_guess = None
 
 
-def _to_numpy(arr):
-    """cupy配列(GPU4PySCF使用時)・numpy配列のどちらが来ても素直にnumpy配列にする。"""
-    import numpy as np
-    if hasattr(arr, "get"):  # cupy.ndarrayはCPUへ転送する.get()メソッドを持つ
-        return arr.get()
-    return np.asarray(arr)
-
-
 def _make_callback(result: "OptimizationResult"):
     """geomeTRICの各ステップで呼ばれるコールバック関数を作る(頑健性重視の実装)。"""
 
@@ -122,7 +114,7 @@ def run_geometry_optimization(mol, functional_key: str, defaults: dict, try_gpu:
     # 収束が大幅に速くなることが期待できる。取得できなくても
     # (=Noneのままでも)以降の処理には支障がない、あくまで高速化用のヒント。
     try:
-        result.dm0_guess = _to_numpy(mf.make_rdm1())
+        result.dm0_guess = engine.to_numpy(mf.make_rdm1())
     except Exception:
         result.dm0_guess = None
 

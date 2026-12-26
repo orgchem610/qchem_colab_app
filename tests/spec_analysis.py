@@ -41,6 +41,15 @@ MANUAL_EDGES = [
     ("pyscf_backend.freq.run_frequency_analysis", "common_backend.vibration.FrequencyResult.n_imaginary"),
     ("uma_backend.uma_pipeline.run_calculation", "common_backend.vibration.FrequencyResult.n_imaginary"),
     ("uma_backend.uma_report.build_log_text", "common_backend.vibration.FrequencyResult.zpe_kcal_per_mol"),
+    # 計算目的の対応表(辞書)を通す呼出し
+    ("pyscf_backend.pipeline.run_calculation", "pyscf_backend.pipeline._run_geometry_optimization"),
+    ("pyscf_backend.pipeline.run_calculation", "pyscf_backend.pipeline._run_single_point"),
+    ("gui.calculation_screen.CalculationScreen.reset_results", "gui.purpose_views.OptimizationView.reset"),
+    ("gui.calculation_screen.CalculationScreen.reset_results", "gui.purpose_views.SinglePointView.reset"),
+    ("gui.calculation_screen.CalculationScreen._show_results", "gui.purpose_views.OptimizationView.show"),
+    ("gui.calculation_screen.CalculationScreen._show_results", "gui.purpose_views.SinglePointView.show"),
+    ("gui.calculation_screen.CalculationScreen._show_results", "gui.purpose_views.OptimizationView.download_items"),
+    ("gui.calculation_screen.CalculationScreen._show_results", "gui.purpose_views.SinglePointView.download_items"),
 ]
 
 

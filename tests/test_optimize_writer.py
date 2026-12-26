@@ -9,10 +9,7 @@ import os
 import sys
 import tempfile
 import unittest
-from types import SimpleNamespace
 from unittest import mock
-
-import numpy as np
 
 sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..")))
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -22,10 +19,6 @@ from qchem_colab_app.pyscf_backend import optimize, writer_molden  # noqa: E402
 
 
 class TestHistoryHelpers(unittest.TestCase):
-    def test_gpu_arrays_are_transferred_and_other_arrays_are_converted(self):
-        self.assertEqual(optimize._to_numpy(SimpleNamespace(get=lambda: "on cpu")), "on cpu")
-        self.assertIsInstance(optimize._to_numpy([1.0, 2.0]), np.ndarray)
-
     def test_callback_accepts_the_alternative_keys(self):
         result = optimize.OptimizationResult()
         optimize._make_callback(result)({"e_tot": -1.0, "coords": [[0.0, 0.0, 0.0]]})

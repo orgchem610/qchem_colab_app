@@ -7,6 +7,7 @@ ipywidgetsがなくても単体テストできるよう、画面部品(gui/parts
     - sanitize_filename_stem : ダウンロードするファイル名(拡張子なし)の整形
     - default_download_stem  : ファイル名の既定値(「入力ファイル名_result」)
     - xyz_download_items     : 最終構造・トラジェクトリのダウンロード項目(DownloadPanel.show に渡す)
+    - single_point_download_items : エネルギー一点計算の構造のダウンロード項目
 
 アップロードされたファイルの取り出しなど、「入力」まわりの関数は gui/inputs.py にある
 (v0.2.1で、以前の common/gui_helpers.py を、入力と出力に分けた)。
@@ -51,3 +52,8 @@ def xyz_download_items(final_xyz_path, trajectory_path):
         ("最適化トラジェクトリ(多フレーム)",
          trajectory_path, "_traj.xyz", "トラジェクトリ"),
     ]
+
+
+def single_point_download_items(xyz_path):
+    """エネルギー一点計算の構造の、ダウンロード項目を作る。形式は xyz_download_items と同じ。"""
+    return [("構造(コメント行にエネルギーを記録)", xyz_path, ".xyz", "構造")]

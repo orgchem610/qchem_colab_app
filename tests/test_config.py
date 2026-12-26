@@ -31,6 +31,11 @@ class TestPurposesYaml(unittest.TestCase):
         keys = [p["key"] for p in purposes]
         self.assertIn("geometry_optimization", keys)
 
+    def test_frequency_support_is_stated_for_each_purpose(self):
+        purposes = {p["key"]: p for p in load_yaml("purposes.yaml")}
+        self.assertIs(purposes["geometry_optimization"]["supports_frequency"], True)
+        self.assertIs(purposes["single_point"]["supports_frequency"], False)
+
 
 class TestFunctionalsYaml(unittest.TestCase):
     def test_hf_is_registered(self):

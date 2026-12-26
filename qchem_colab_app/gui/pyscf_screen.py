@@ -8,7 +8,7 @@ PySCF版のGUI一式を組み立てるモジュール。
     - 画面の組み立てと実行の手順は gui/calculation_screen.py(UMA版と共通)にあり、
       このファイルには、PySCF版にしかない部分(計算手法・基底関数の選択、MO・原子電荷の可視化、
       PySCFの呼び出し、表示する文面)だけを置く。
-    - 計算の流れ(構造最適化 → CPUでのSCF再計算 → 振動数解析 → 出力ファイルの書き出し)は
+    - 計算目的ごとの計算の流れ(構造最適化・エネルギー一点計算)は
       pyscf_backend/pipeline.py に委譲する(GUIと計算ロジックを分離し、どちらか一方だけを
       差し替えやすく、また、PySCFやColabなしで計算の流れを単体テストできるようにするため)。
 
@@ -27,7 +27,7 @@ import traceback
 import ipywidgets as widgets
 from IPython.display import display, clear_output
 
-from qchem_colab_app.common_backend import config_loader, io_reader, version
+from qchem_colab_app.common_backend import config_loader, io_reader, purposes as purpose_module, version
 from qchem_colab_app.gui import calculation_screen, parts, plot_common
 from qchem_colab_app.pyscf_backend import engine, pipeline, visualizer_pyscf, analysis_pyscf
 
@@ -77,7 +77,8 @@ class OrbitalChargeViewer:
                 clear_output()
 
     def show(self, result):
-        """計算結果(pipeline.CalculationResult)の分子軌道の一覧を作り、ボタンを有効にする。"""
+        """計算結果(pipeline の CalculationResult・SinglePointCalculationResult)の分子軌道の一覧を作り、
+        ボタンを有効にする。"""
         self._result = result
         choices = analysis_pyscf.orbital_choices(result.final_mol, result.mf_final)
         self._mo_dd.options = choices.options
@@ -126,8 +127,7 @@ class PyscfScreen(calculation_screen.CalculationScreen):
     DOWNLOAD_DESCRIPTION_WIDTH = "280px"
 
     def __init__(self, defaults: dict, purposes: list, functionals: list, basis_items: list):
-        super().__init__(defaults)
-        self._purposes = purposes
+        super().__init__(defaults, purposes)
         self._functionals = functionals
         self._basis_items = basis_items
 
@@ -137,10 +137,9 @@ class PyscfScreen(calculation_screen.CalculationScreen):
                 f"ドロップダウンからご確認ください。</p>")
 
     def create_engine_widgets(self):
-        self._purpose_dd = parts.dropdown_from_list(self._purposes, "計算目的")
         self._method_dd = parts.dropdown_from_list(self._functionals, "計算手法")
         self._basis_dd = parts.dropdown_from_list(self._basis_items, "基底関数")
-        return [self._purpose_dd, self._method_dd, self._basis_dd]
+        return [self._method_dd, self._basis_dd]
 
     def create_result_widgets(self):
         self._orbital_charge_viewer = OrbitalChargeViewer()
@@ -154,11 +153,12 @@ class PyscfScreen(calculation_screen.CalculationScreen):
         settings = pipeline.CalculationSettings(
             charge=charge, multiplicity=multiplicity,
             functional_key=self._method_dd.value, basis_key=self._basis_dd.value,
-            do_frequency=bool(self.freq_checkbox.value))
+            do_frequency=bool(self.freq_checkbox.value), purpose_key=self.purpose_key)
         return pipeline.run_calculation(structure, settings, self.defaults)
 
     def report_completion(self, result):
-        if result.opt_result.converged:
+        # 一点計算は、SCFが収束しないと例外になるため、結果があれば完了している
+        if isinstance(result, pipeline.SinglePointCalculationResult) or result.opt_result.converged:
             print("\n計算が完了しました。下の「③ 可視化」「④ ダウンロード」をご確認ください。")
         else:
             print("\n⚠️ 計算は終了しましたが、構造最適化が収束していません。上の[注意]をご確認ください。")
@@ -188,9 +188,11 @@ class PyscfScreen(calculation_screen.CalculationScreen):
 def build_app():
     """PySCF版の画面を組み立てて返す。"""
     basis_cfg = config_loader.load_yaml("basis_sets.yaml")
+    purpose_list = config_loader.load_yaml("purposes.yaml")
+    purpose_module.validate_purpose_handlers(purpose_list, pipeline.PURPOSE_HANDLERS)
     return PyscfScreen(
         defaults=config_loader.load_yaml("defaults.yaml"),
-        purposes=config_loader.load_yaml("purposes.yaml"),
+        purposes=purpose_list,
         functionals=config_loader.load_yaml("functionals.yaml"),
         basis_items=basis_cfg.get("main_group") or [],
     ).build()

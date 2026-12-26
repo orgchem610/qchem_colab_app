@@ -26,6 +26,14 @@ def _structure(symbols):
     return io_reader.Structure(symbols=list(symbols), coords=[[0.0, 0.0, 0.0]] * len(symbols))
 
 
+class TestToNumpy(unittest.TestCase):
+    def test_gpu_arrays_are_transferred_and_other_arrays_are_converted(self):
+        import numpy as np
+        # cupyの配列は実機のGPUがないと作れないため、.get()を持つ代用品を使う
+        self.assertEqual(engine.to_numpy(types.SimpleNamespace(get=lambda: "on cpu")), "on cpu")
+        self.assertIsInstance(engine.to_numpy([1.0, 2.0]), np.ndarray)
+
+
 class TestContainsTransitionMetal(unittest.TestCase):
     def test_organic_molecule_is_false(self):
         self.assertFalse(engine.contains_transition_metal(_structure(["C", "H", "H", "H", "O"])))

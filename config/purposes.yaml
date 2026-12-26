@@ -1,26 +1,24 @@
 # config/purposes.yaml
 #
-# GUIの「計算目的」ドロップダウンに表示される選択肢の一覧です。
+# PySCF版の「計算目的」ドロップダウンに表示される選択肢の一覧です。
 # 各項目の意味:
-#   label      : GUI上に表示される日本語ラベル
-#   key        : プログラム内部で使う識別子(gui/pyscf_screen.py が読み込む)
-#   does_opt   : 構造最適化を行うかどうか(現在のコードは読み込まない)
-#   allow_freq : 振動数計算を許可するかどうか(現在のコードは読み込まない)
+#   label              : GUI上に表示される日本語ラベル
+#   key                : プログラム内部で使う識別子。次の2か所に、同じkeyを登録します。
+#                          pyscf_backend/pipeline.py の PURPOSE_HANDLERS(実行する関数)
+#                          gui/purpose_views.py の create_views(結果の表示)
+#   supports_frequency : 振動数計算を併せて実行できるかどうか
 #
-# 項目を追加するとドロップダウンに表示されますが、その目的の計算には新しいコードが必要です。
+# 項目の追加には、上の2か所のコードも必要です(関数の登録が不足すると、画面の起動時にエラーになります)。
 
 - label: "構造最適化"
   key: "geometry_optimization"
-  does_opt: true
-  allow_freq: true
+  supports_frequency: true
 
-# ----- 今後追加予定(まだ実装していません。プレースホルダとして残しています) -----
-# - label: "一点計算"
-#   key: "single_point"
-#   does_opt: false
-#   allow_freq: false
-#
+- label: "エネルギー一点計算"
+  key: "single_point"
+  supports_frequency: false
+
+# ----- 今後追加予定(まだ実装していません) -----
 # - label: "TS(遷移状態)最適化"
 #   key: "ts_optimization"
-#   does_opt: true
-#   allow_freq: true
+#   supports_frequency: true

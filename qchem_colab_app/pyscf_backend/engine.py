@@ -100,6 +100,14 @@ def _try_import_gpu4pyscf():
         return None
 
 
+def to_numpy(arr):
+    """cupy配列(GPU4PySCF使用時)・numpy配列のどちらが来ても素直にnumpy配列にする。"""
+    import numpy as np
+    if hasattr(arr, "get"):  # cupy.ndarrayはCPUへ転送する.get()メソッドを持つ
+        return arr.get()
+    return np.asarray(arr)
+
+
 def build_scf(mol, functional_key: str, try_gpu: bool = True):
     """SCF(HFまたはDFT)オブジェクトを構築する。
 
